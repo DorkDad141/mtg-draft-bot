@@ -4,6 +4,8 @@ A draft assistant for MTG Arena Premier Draft. It reads the current pack from Ar
 Player.log, ranks each card by how much it raises the expected win rate of the deck being
 built, and draws an overlay that hides all but the top N cards.
 
+**Start here: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)** has every command you need to fetch data and run both apps.
+
 See [docs/PROJECT_NOTES.md](docs/PROJECT_NOTES.md) for design decisions and results,
 and [docs/TRK_TEST.md](docs/TRK_TEST.md) for a step-by-step live test.
 
@@ -44,6 +46,36 @@ log and a fake Arena window:
 
 Options: `--no-overlay` (advisor only), `--console` (text only), `--opacity 0.85`,
 `--no-shield` (only black out the located non-top cards).
+
+## Price overlay (separate mode)
+
+A second, independent tool: no ranking and no blackout. It shows the paper price of
+every card in the pack and its price rank within the pack, plus the running value of
+your main deck. Run it instead of the draft assistant.
+
+```
+.venv\Scripts\python scripts/fetch_prices.py --set TRK          # optional: fill the price cache first
+.venv\Scripts\python scripts/fetch_prices.py --cube Cube_-_Powered
+.venv\Scripts\python scripts/price_overlay.py
+```
+
+* Each pack card gets a badge `#rank $price` (#1 = most expensive in the pack).
+* The panel lists the pack by price, then your picks with main-deck and sideboard totals.
+  Every pick counts as main deck until you click it in the panel (Arena doesn't log
+  sideboard moves during the draft; clicks are saved in `data/prices/sideboard.json`).
+  When you submit your deck, the main deck / sideboard split from Arena's log is used
+  instead. Basic lands added in deckbuilding are not counted.
+* Prices: Scryfall's daily TCGplayer **market** price (USD, non-foil), cached in
+  `data/prices/prices.json` and refetched after a day. Each Arena card is priced as its
+  own printing (set + collector number). Arena-only printings (Alchemy, Arena starter
+  sets, Vintage Masters, the Arena cube's own printings) have no paper price, so they get
+  the cheapest regular non-foil paper printing of the card, shown with `≈`. `n/a` means
+  no paper price at all (e.g. Black Lotus: TCGplayer has no market price for it).
+
+Rehearse: `price_overlay.py --sim-17lands TRK --fake-screen`, or replay a logged draft
+including its deck submission: `price_overlay.py --sim-logs logs/archive/<log>.gz`.
+Options: `--no-overlay` (panel only), `--console`, `--offline` (cached prices only),
+`--capture-visible` (rehearsals: let screenshots see the badges).
 
 ## Getting the data
 
@@ -169,5 +201,6 @@ terminal sees it exactly as it would see Arena.
 
 Draft and game data: [17Lands](https://www.17lands.com/public_datasets) public datasets,
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-Card images for the on-screen card finder: [Scryfall](https://scryfall.com) (cached
+Card images for the on-screen card finder and card prices (TCGplayer market prices) for the price
+overlay: [Scryfall](https://scryfall.com) (cached
 locally, not redistributed).

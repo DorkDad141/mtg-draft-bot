@@ -525,6 +525,28 @@ also incomplete), so compare the builder rows.
   assistant archives at start. Arena was relaunched at ~11:19 on 2026-11-26, which
   overwrote the May 9 log in Arena's folder; the project's copies are in the archive.
 
+## Price overlay (2026-12-01, separate mode)
+
+Requested: per-card prices in the pack, price rank within the pack, and the running
+value of the main deck (not the sideboard). Kept fully separate from the draft
+assistant: `scripts/price_overlay.py`, `scripts/fetch_prices.py`, `mtgdraft/prices/`.
+
+Decisions:
+- Price source: Scryfall's TCGplayer *market* price (USD, non-foil). The user asked for
+  TCG Low, but TCGplayer's API is closed to new developers and scraping is fragile and
+  against their terms; the user accepted market price.
+- Printing: Arena grpId -> ExpansionCode + CollectorNumber -> Scryfall /cards/collection.
+  Exact when that printing exists on paper with a price. Otherwise (Alchemy Y2x, ANA/ANB,
+  VMA, the cube's "LEA #0" Black Lotus, MAR/OMB/MSC digital versions, codes Scryfall
+  rejects like "ArenaSUP") the cheapest regular non-foil paper printing of the name
+  ("≈"). Arena's IsDigitalOnly flag is 0 even for these, so it can't be used. Arena "DAR" = Scryfall "dom".
+- Powered Cube check: 696 exact, 100 stand-in, 5 none (Black Lotus, Mox Emerald/Jet/
+  Sapphire have no TCGplayer price on Scryfall; Ademi of the Silkchutes is digital-only).
+- Main deck during the draft: Arena does not log sideboard moves until deck submission
+  (EventSetDeckV3 request / CourseDeck in the response and in course listings). The user
+  chose: every pick is main deck until clicked in the panel; the submitted deck then
+  replaces the clicks. Drafted cards only (basics added in deckbuilding are not counted).
+
 ## Known gotchas
 - P1P1: RESOLVED for Arena logs. Draft.Notify includes P1P1 with all 14 cards (checked on
   all 6 drafts). It is the 17Lands draft dataset that never includes P1P1. Recheck on the
