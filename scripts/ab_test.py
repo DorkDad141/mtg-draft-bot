@@ -58,7 +58,24 @@ BASIC_OF = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "F
 
 # ---- judge -------------------------------------------------------------------------
 def train_judge(set_code, event, card_names):
-    """FM trained on held-out drafts only (val + test), with the set's best settings."""
+    """FM trained on held-out drafts only (val + test), with the set's best settings.
+
+    card_names may end with cards the scorer added from live.<set>.<event>.json (cards the
+    model has no data for): the judge is trained on the rest and given the same values."""
+    import json
+    live_path = MODELS / f"live.{set_code}.{event}.json"
+    live = json.loads(live_path.read_text(encoding="utf-8"))["cards"] if live_path.exists() else {}
+    base = [n for n in card_names if n not in live]
+    if len(base) < len(card_names):
+        from mtgdraft.model.live_values import apply_values
+        fm = _train_judge(set_code, event, base)
+        extended = apply_values(fm, base, {n: live[n] for n in card_names if n in live})
+        assert extended == list(card_names), "judge and scorer card lists differ"
+        return fm
+    return _train_judge(set_code, event, card_names)
+
+
+def _train_judge(set_code, event, card_names):
     path = MODELS / f"judge.{set_code}.{event}.npz"
     if path.exists():
         fm, names = FactorizationMachine.load(path)
