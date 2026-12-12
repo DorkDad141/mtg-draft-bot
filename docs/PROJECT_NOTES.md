@@ -555,6 +555,22 @@ Decisions:
   540 cards are not in that data, so the draft model has no value for them yet.
 - Cube drafts are now recognised as Cube_-_Powered: by "cube" in the event name, or when no
   set reaches 40% of the cards seen (before, the most common set code would have won).
+- Live values for unknown cards (2026-12-12): the model knows 395 of the 540 cards (not
+  193 unknown as first counted from the draft-file header; the model also has game-data
+  cards). The other 145 get values from 17Lands live stats via mtgdraft/model/live_values.py
+  (ridge on shrunk logit pick rate, avg seen, logit play rate, logit in-deck win rate;
+  target = mana scorer's effective value; synergy vector = mean of same-color known cards).
+  CV rank corr with the model's values 0.45 (best single stat: pick rate 0.43).
+  Check (scripts/eval_live_values.py): hide 145 known cards, 3 seeds, 1,500 held-out 2025
+  drafts (61,500 picks):
+      full model    top1 .367  pct .715  strong top1 .375  wins/agree +3.40 ± 0.59
+      ranked last   top1 .209  pct .531  strong top1 .202  wins/agree -2.84 ± 0.77
+      typical card  top1 .344  pct .709  strong top1 .351  wins/agree +2.95 ± 0.60
+      live stats    top1 .370  pct .723  strong top1 .384  wins/agree +3.27 ± 0.58
+  Live stats recover all the agreement lost (wins/agree within noise of the full model).
+  Caveat: pick rate *is* human pick behavior, so agreement with humans flatters it a
+  little; the wins/agree column is the fairer test, and there it matches the full model.
+  New cards get no card-specific synergy (combos), which needs raw data.
 - Budget points for the price overlay: floor(8 * log10(USD)), min 0 (user's formula; the
   min-0 clamp is ours, since cards under $1 would otherwise score negative).
 - Cards with no TCGplayer market price (it needs recent sales; Mox Emerald/Jet/Sapphire had

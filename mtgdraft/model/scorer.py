@@ -107,7 +107,8 @@ MANA_REPLACEMENT_QUANTILE = 0.5
 
 
 def load_scorer(set_code: str | None, event: str = "PremierDraft",
-                models_dir: Path = MODELS_DIR, card_info: dict | None = None, kind: str = "mana"):
+                models_dir: Path = MODELS_DIR, card_info: dict | None = None, kind: str = "mana",
+                live: bool = True):
     """Load the trained FM for a set/event, or None if there is no model.
 
     With `card_info` (name -> card with colors/types/text, e.g. ArenaCardDB().by_name())
@@ -115,13 +116,22 @@ def load_scorer(set_code: str | None, event: str = "PremierDraft",
     (pairs, triples and splashes with real mana bases, and the lane-choice model in
     lane_model.json when present); "deck" is the older two-color deck-aware scorer.
     Without card_info, the plain PickScorer.
+
+    live: add the values in live.<set>.<event>.json, if present (cards the model never saw,
+    valued from 17Lands' live card stats; see live_values.py and update_live_values.py).
     """
-    key = (set_code, event, str(models_dir), card_info is not None, kind)
+    key = (set_code, event, str(models_dir), card_info is not None, kind, live)
     if key not in _cache:
         path = Path(models_dir) / f"fm.{set_code}.{event}.npz"
         if set_code and path.exists():
             fm, names = FactorizationMachine.load(path)
             shrink_by_evidence(fm, names.get("meta", {}).get("card_decks"))
+            live_path = Path(models_dir) / f"live.{set_code}.{event}.json"
+            if live and live_path.exists():
+                import json
+                from .live_values import apply_values
+                names["cards"] = apply_values(fm, names["cards"],
+                                              json.loads(live_path.read_text(encoding="utf-8"))["cards"])
             if card_info is not None and kind.startswith("mana"):
                 import json
                 from .mana_scorer import ManaAwareScorer
@@ -141,7 +151,7 @@ def load_scorer(set_code: str | None, event: str = "PremierDraft",
         elif set_code and event != "PremierDraft":
             # Quick/Traditional drafts: the decks are the same game, so the set's Premier
             # Draft model ranks them well (we only train on Premier Draft data).
-            _cache[key] = load_scorer(set_code, "PremierDraft", models_dir, card_info, kind)
+            _cache[key] = load_scorer(set_code, "PremierDraft", models_dir, card_info, kind, live)
         else:
             _cache[key] = None
     return _cache[key]

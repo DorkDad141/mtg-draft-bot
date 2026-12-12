@@ -107,6 +107,19 @@ held-out drafts, and saves the best model to `data/models/`. Uses 17Lands game
 data when it exists; for a brand-new set with only draft data, it rebuilds decks
 from each drafter's main-deck picks and uses their match record.
 
+## Cards the model hasn't seen (live 17Lands stats)
+
+```
+.venv\Scripts\python scripts/update_live_values.py            # default: the Arena Powered Cube
+.venv\Scripts\python scripts/eval_live_values.py              # check the method on known cards
+```
+
+When a format adds cards before 17Lands publishes raw data (cube runs), the new cards
+get values from 17Lands' live card stats (pick rate, how late seen, play rate, in-deck
+win rate), mapped to the model's value scale by a ridge regression fitted on the cards
+both know, with synergy vectors averaged over known cards of the same colors. Saved to
+`data/models/live.<set>.<event>.json`; `load_scorer` adds them automatically.
+
 ## Evaluating picks
 
 ```

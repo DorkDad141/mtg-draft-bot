@@ -50,9 +50,19 @@ Not sure of a set's name? List what 17Lands has:
 .venv\Scripts\python scripts/download_17lands.py --list
 ```
 
-> **Cube:** 17Lands publishes a cube run's data only after it has run a while. Check
-> with `--list`; when a newer "Powered Cube" entry appears, run the two cube commands
-> above to retrain. Until then the model only knows the cards from the last run it saw.
+### Cube: value the new cards (every few days during a cube run)
+
+17Lands hasn't published full data for recent cube runs, so the model doesn't know
+cards that are new to the cube. This values them from 17Lands' live stats for the
+current run (how often each card is picked, played and wins). Run it after
+`fetch_cube_list.py`, then every few days, as more games make it better:
+
+```powershell
+.venv\Scripts\python scripts/update_live_values.py
+```
+
+If 17Lands ever lists a newer "Powered Cube" dataset (`download_17lands.py --list`),
+run the two cube commands above to retrain on it, then this again.
 
 > You can skip this step: if a set has no model yet, the assistant downloads the
 > data and trains one by itself when the draft starts (takes a minute or two).
@@ -148,6 +158,7 @@ Practice run, no Arena needed:
 | Refresh a set's 17Lands data | `.venv\Scripts\python scripts/download_17lands.py --set TRK --event PremierDraft --types draft game` |
 | Retrain after refreshing | `.venv\Scripts\python scripts/train_deck_model.py --set TRK` |
 | Pre-fetch a set's prices | `.venv\Scripts\python scripts/fetch_prices.py --set TRK` |
+| Value new cube cards (every few days) | `.venv\Scripts\python scripts/update_live_values.py` |
 | Get a new cube run's card list | `.venv\Scripts\python scripts/fetch_cube_list.py` |
 | Pre-fetch cube prices | `.venv\Scripts\python scripts/fetch_prices.py --cube-list` |
 | Save my Arena logs now | `.venv\Scripts\python scripts/archive_logs.py` |
