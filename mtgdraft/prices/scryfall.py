@@ -10,8 +10,11 @@ Which printing is priced:
      Rebalanced Alchemy cards ("A-Name") are priced as the original card.
   3. Cardmarket ("€"): when no printing has a TCGplayer price (TCGplayer's market price
      needs recent sales, so rarely sold cards like Mox Jet often have none), the cheapest
-     regular printing's Cardmarket price (EUR, via Scryfall), converted to USD at the day's
-     ECB rate (frankfurter.app; 1.10 if that can't be reached).
+     regular printing's Cardmarket price (EUR, via Scryfall), converted to what it would
+     likely cost on TCGplayer: times the median TCGplayer-USD / Cardmarket-EUR ratio of
+     $100+ printings that have both prices (about 1.24 in Dec 2026; cards that expensive
+     cost more on TCGplayer than the exchange rate alone says). If that sample can't be
+     fetched, the day's ECB exchange rate (frankfurter.app; 1.10 if unreachable).
   4. None: the card was never printed on paper, or has no price anywhere.
 
 Budget points: floor(8 * log10(price in USD)), never below 0 (so every card under $1.34
@@ -56,6 +59,7 @@ HEADERS = {"User-Agent": "mtg-draft-bot/0.1", "Accept": "application/json",
 DAY = 24 * 3600
 NO_PRICE_AGE = 6 * 3600        # retry cards without a price sooner: market prices come and go
 RATE_URL = "https://api.frankfurter.app/latest?from=EUR&to=USD"
+TCG_RATIO_QUERY = "usd>=100 eur>0 game:paper"     # expensive printings with both prices
 DEFAULT_EUR_USD = 1.10
 
 # Arena expansion codes that differ from Scryfall's.
@@ -142,10 +146,12 @@ class PriceBook:
         self.cards: dict[str, dict] = {}      # str(grpId) -> Price fields
         self.names: dict[str, dict] = {}      # paper name -> fallback Price fields
         self.rate: dict = {}                  # {"rate": EUR->USD, "fetched": time}
+        self.tcg_ratio: dict = {}             # {"ratio": TCGplayer USD per Cardmarket EUR, "n": cards, "fetched"}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             self.cards, self.names = data.get("cards", {}), data.get("names", {})
             self.rate = data.get("eur_usd") or {}
+            self.tcg_ratio = data.get("tcg_per_eur") or {}
         except (OSError, ValueError):
             pass
         self.overrides: dict[str, float] = {}
@@ -232,6 +238,7 @@ class PriceBook:
         with self._lock:
             data = {"version": 1, "source": "Scryfall (TCGplayer market price, USD, non-foil; "
                     "else Cardmarket EUR converted)", "eur_usd": self.rate,
+                    "tcg_per_eur": self.tcg_ratio,
                     "cards": self.cards, "names": self.names}
             text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -322,9 +329,27 @@ class PriceBook:
                 if price_of is _usd:
                     return Price(_usd(best), False, _printing(best), time.time())
                 eur = _eur(best)
-                return Price(round(eur * self.eur_usd(), 2), False,
-                             f"{_printing(best)} (Cardmarket €{eur:,.2f})", time.time(), eur=True)
+                ratio = self.tcg_per_eur()
+                return Price(round(eur * ratio, 2), False,
+                             f"{_printing(best)} (Cardmarket €{eur:,.2f} x {ratio:.2f})", time.time(), eur=True)
         return Price(None, False, "", time.time())
+
+    def tcg_per_eur(self) -> float:
+        """TCGplayer USD per Cardmarket EUR for expensive cards: the median ratio over $100+
+        printings with both prices (one Scryfall search page), cached a day."""
+        if self.tcg_ratio.get("ratio") and time.time() - self.tcg_ratio.get("fetched", 0) < DAY:
+            return float(self.tcg_ratio["ratio"])
+        try:
+            q = urllib.parse.quote(TCG_RATIO_QUERY)
+            r = self._request(f"{API}/cards/search?q={q}&unique=prints")    # by name: a mix of prices
+            ratios = sorted(_usd(c) / _eur(c) for c in r.get("data", []) if _usd(c) and _eur(c))
+            if len(ratios) >= 20:
+                ratio = ratios[len(ratios) // 2]
+                self.tcg_ratio = {"ratio": ratio, "n": len(ratios), "fetched": time.time()}
+                return ratio
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            pass
+        return float(self.tcg_ratio.get("ratio") or self.eur_usd())
 
     def eur_usd(self) -> float:
         """Today's EUR -> USD rate (ECB reference rate via frankfurter.app), cached a day."""

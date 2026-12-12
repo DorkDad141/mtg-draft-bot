@@ -134,7 +134,8 @@ Start it, then join the draft in Arena. Close the price window to stop.
 - `≈$` = stand-in price (Arena's version of the card isn't a paper printing, so
   the cheapest regular paper printing is used). `n/a` / `?` = no price available.
 - `€$` = TCGplayer has no price for the card (it sells too rarely, e.g. Mox Jet), so
-  its Cardmarket price is used, converted from euros at the day's exchange rate.
+  its Cardmarket price is used, converted to what it would likely cost on TCGplayer
+  (euros × the TCGplayer/Cardmarket price ratio of other $100+ cards, about 1.3).
 - To set a card's price yourself, type it into `data\prices\overrides.json`,
   e.g. `"Mox Jet": 7500`. That beats every other source. Restart the overlay to use it.
 - **Main deck total:** every pick counts as main deck. **Click a pick in the panel**

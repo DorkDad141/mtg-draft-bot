@@ -575,8 +575,12 @@ Decisions:
   min-0 clamp is ours, since cards under $1 would otherwise score negative).
 - Cards with no TCGplayer market price (it needs recent sales; Mox Emerald/Jet/Sapphire had
   none on 2026-12-12, and Black Lotus had none on 2026-12-01 but did later) fall back to the
-  cheapest regular printing's Cardmarket EUR price x the ECB rate (frankfurter.app), shown
-  as "€$". Unpriced entries are retried after 6 h. Hand-set prices in
+  cheapest regular printing's Cardmarket EUR price x the median TCGplayer-USD/Cardmarket-EUR
+  ratio of $100+ printings with both prices (1.30 over 77 printings on 2026-12-12; the ECB
+  rate, 1.08, only if that sample can't be fetched), shown as "€$". Plain exchange-rate
+  conversion underpriced: cheap cards are ~8% cheaper on TCGplayer than Cardmarket but
+  $100+ cards ~24-30% dearer. Check: Mox Pearl €2,788 x 1.30 = $3,622 vs its TCGplayer
+  $3,670. Mox Jet $4,521 / Sapphire $4,426 (29 pts), Emerald $3,802 (28 pts). Unpriced entries are retried after 6 h. Hand-set prices in
   data/prices/overrides.json beat everything. Only the digital-only Jet Collector and
   Oracle of the Alpha remain unpriced.
 - 17Lands: the public *datasets* (raw drafts/games, what train_deck_model.py needs) have no
