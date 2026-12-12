@@ -547,6 +547,19 @@ Decisions:
   chose: every pick is main deck until clicked in the panel; the submitted deck then
   replaces the clicks. Drafted cards only (basics added in deckbuilding are not counted).
 
+### December 2026 cube run (checked 2026-12-12)
+- Arena Powered Cube, Dec 8 2026 - Jan 12 2027, 540 cards, 59 in / 59 out. Full list from
+  the Wizards article (section id="Cards"): `scripts/fetch_cube_list.py` ->
+  data/cubes/arena_powered_cube.txt. Scryfall's `cube:arena` is a different, stale list.
+- 17Lands has no data for this run (newest "Powered Cube" dataset: 2025-11-23). 193 of the
+  540 cards are not in that data, so the draft model has no value for them yet.
+- Cube drafts are now recognised as Cube_-_Powered: by "cube" in the event name, or when no
+  set reaches 40% of the cards seen (before, the most common set code would have won).
+- Budget points for the price overlay: floor(8 * log10(USD)), min 0 (user's formula; the
+  min-0 clamp is ours, since cards under $1 would otherwise score negative). Cards with no
+  TCGplayer price (Mox Emerald/Jet/Sapphire; digital-only Jet Collector, Oracle of the
+  Alpha) can be priced by hand in data/prices/overrides.json.
+
 ## Known gotchas
 - P1P1: RESOLVED for Arena logs. Draft.Notify includes P1P1 with all 14 cards (checked on
   all 6 drafts). It is the 17Lands draft dataset that never includes P1P1. Recheck on the

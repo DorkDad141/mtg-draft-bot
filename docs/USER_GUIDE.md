@@ -50,6 +50,10 @@ Not sure of a set's name? List what 17Lands has:
 .venv\Scripts\python scripts/download_17lands.py --list
 ```
 
+> **Cube:** 17Lands publishes a cube run's data only after it has run a while. Check
+> with `--list`; when a newer "Powered Cube" entry appears, run the two cube commands
+> above to retrain. Until then the model only knows the cards from the last run it saw.
+
 > You can skip this step: if a set has no model yet, the assistant downloads the
 > data and trains one by itself when the draft starts (takes a minute or two).
 > Run it yourself when you want fresher data for a set you already have.
@@ -74,6 +78,24 @@ Practice run, no Arena needed:
 
 ## 2. Price overlay (card values)
 
+### New cube run? Get the card list first
+
+Each Arena Powered Cube run has an announcement on magic.wizards.com with the full
+list. This saves it to `data/cubes/arena_powered_cube.txt` and prints what changed:
+
+```powershell
+.venv\Scripts\python scripts/fetch_cube_list.py
+```
+
+If Wizards posts the next run under a new address, give it with `--url <article link>`.
+Then price every card on the list:
+
+```powershell
+.venv\Scripts\python scripts/fetch_prices.py --cube-list
+```
+
+Start Arena once before this after an Arena update, so its card database knows the new cards.
+
 ### Get prices (optional, makes the first packs instant)
 
 Prices come from Scryfall (TCGplayer market price, USD, non-foil) and are kept for a
@@ -83,11 +105,7 @@ day. The overlay fetches missing prices by itself during the draft, so this is o
 .venv\Scripts\python scripts/fetch_prices.py --set TRK
 ```
 
-For the cube (needs the cube's 17Lands data from section 1):
-
-```powershell
-.venv\Scripts\python scripts/fetch_prices.py --cube Cube_-_Powered
-```
+For the cube, use `--cube-list` (above).
 
 Add `--force` to refetch prices fetched earlier today.
 
@@ -99,9 +117,14 @@ Add `--force` to refetch prices fetched earlier today.
 
 Start it, then join the draft in Arena. Close the price window to stop.
 
-- Each card gets a badge: `#1 $12.50` (#1 = most expensive in this pack).
+- Each card gets a badge: `#1 $12.50 · 8 pts` (#1 = most expensive in this pack).
+- **Budget points** = floor(8 × log10(price)), never below 0. Under $1.34 = 0 pts,
+  $10 = 8, $100 = 16, $1,000 = 24. The panel shows real price and points for every
+  card, and both totals for your main deck and sideboard.
 - `≈$` = stand-in price (Arena's version of the card isn't a paper printing, so
-  the cheapest regular paper printing is used). `n/a` = no price available.
+  the cheapest regular paper printing is used). `n/a` / `?` = no price available.
+- **Cards with no price** (Mox Emerald, Mox Jet, Mox Sapphire): type a price into
+  `data\prices\overrides.json`, e.g. `"Mox Jet": 7500`. Restart the overlay to use it.
 - **Main deck total:** every pick counts as main deck. **Click a pick in the panel**
   to move it to the sideboard (click again to move it back). Once you submit your
   deck in Arena, Arena's own main deck / sideboard is used instead.
@@ -123,7 +146,8 @@ Practice run, no Arena needed:
 | Refresh a set's 17Lands data | `.venv\Scripts\python scripts/download_17lands.py --set TRK --event PremierDraft --types draft game` |
 | Retrain after refreshing | `.venv\Scripts\python scripts/train_deck_model.py --set TRK` |
 | Pre-fetch a set's prices | `.venv\Scripts\python scripts/fetch_prices.py --set TRK` |
-| Pre-fetch cube prices | `.venv\Scripts\python scripts/fetch_prices.py --cube Cube_-_Powered` |
+| Get a new cube run's card list | `.venv\Scripts\python scripts/fetch_cube_list.py` |
+| Pre-fetch cube prices | `.venv\Scripts\python scripts/fetch_prices.py --cube-list` |
 | Save my Arena logs now | `.venv\Scripts\python scripts/archive_logs.py` |
 
 Both apps save your Arena logs to `logs/archive/` when they start (Arena only keeps the last two sessions).

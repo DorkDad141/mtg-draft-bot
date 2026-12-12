@@ -3,6 +3,7 @@
 The price overlay (scripts/price_overlay.py) fetches the cards it needs by itself; this
 fills the cache ahead of time so the first packs show prices at once.
 
+    python scripts/fetch_prices.py --cube-list                # the Arena cube (scripts/fetch_cube_list.py)
     python scripts/fetch_prices.py --set TRK                  # every card of an Arena set
     python scripts/fetch_prices.py --cube Cube_-_Powered      # every card name in a 17Lands cube file
     python scripts/fetch_prices.py --logs                     # every card seen in your archived drafts
@@ -26,6 +27,8 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from mtgdraft.carddb import ArenaCardDB  # noqa: E402
 from mtgdraft.prices.scryfall import DAY, PriceBook  # noqa: E402
+
+CUBE_FILE = REPO_ROOT / "data" / "cubes" / "arena_powered_cube.txt"
 
 
 def set_cards(db: ArenaCardDB, code: str) -> list[int]:
@@ -57,6 +60,26 @@ def cube_cards(db: ArenaCardDB, cube: str) -> list[int]:
     return out
 
 
+def cube_list_cards(db: ArenaCardDB, path: Path) -> tuple[list[int], list[str], list[str]]:
+    """Every Arena printing of each card on a cube list (the cube uses one of them, and which
+    one only shows in a pack), plus the names, and the names Arena's card database lacks."""
+    if not path.exists():
+        sys.exit(f"{path} not found. Run: python scripts/fetch_cube_list.py")
+    names = [n.strip() for n in path.read_text(encoding="utf-8").splitlines() if n.strip()]
+    db.grp_for_name("")                                  # builds db._by_name_all
+    grps, missing = [], []
+    for n in names:
+        cards = db._by_name_all.get(n)
+        if cards:
+            grps += [c.grp_id for c in cards]
+        else:
+            missing.append(n)
+    print(f"{path.name}: {len(names)} cards, {len(grps)} Arena printings"
+          + (f"; not in Arena's card database yet: {', '.join(missing)}"
+             " (start Arena once to update it)" if missing else ""))
+    return grps, names, missing
+
+
 def log_cards(paths) -> list[int]:
     from mtgdraft.reader import ArenaLogReader
     from mtgdraft.reader.archive import open_log
@@ -70,20 +93,26 @@ def log_cards(paths) -> list[int]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", nargs="+", default=[], help="Arena set code(s), e.g. TRK")
+    ap.add_argument("--cube-list", nargs="?", type=Path, const=CUBE_FILE,
+                    help="A cube list file, one name per line (default: data/cubes/arena_powered_cube.txt)")
     ap.add_argument("--cube", help="17Lands cube name, e.g. Cube_-_Powered (needs its draft data in data/raw)")
     ap.add_argument("--logs", nargs="*", type=Path,
                     help="Arena logs to take cards from (default: logs/archive/*.gz)")
     ap.add_argument("--force", action="store_true", help="Refetch even prices fetched in the last day")
     ap.add_argument("--top", type=int, default=15, help="Show the N most valuable cards")
     args = ap.parse_args()
-    if not (args.set or args.cube or args.logs is not None):
-        ap.error("give --set, --cube and/or --logs")
+    if not (args.set or args.cube or args.cube_list or args.logs is not None):
+        ap.error("give --cube-list, --set, --cube and/or --logs")
 
     db = ArenaCardDB()
     grps: list[int] = []
     for code in args.set:
         got = set_cards(db, code.upper())
         print(f"{code.upper()}: {len(got)} cards")
+        grps += got
+    cube_names: list[str] = []
+    if args.cube_list:
+        got, cube_names, _ = cube_list_cards(db, args.cube_list)
         grps += got
     if args.cube:
         grps += cube_cards(db, args.cube)
@@ -98,8 +127,18 @@ def main() -> int:
     fresh = sum(1 for g in grps if book.fresh(g))
     n = book.ensure(grps, progress=lambda msg: print("  " + msg, flush=True))
     print(f"Fetched {n} prices ({fresh} were already fresh). Saved to {book.path}")
+    if cube_names:
+        book.ensure_names(cube_names, progress=lambda msg: print("  " + msg, flush=True))
 
-    rows = [(db.name(g), book.get(g)) for g in grps]
+    if cube_names:
+        # One row per cube card: its cheapest priced Arena printing, else the stand-in by name.
+        rows = []
+        for name in cube_names:
+            ps = [book.get(c.grp_id) for c in db._by_name_all.get(name, [])]
+            ps = [p for p in ps if p and p.usd is not None]
+            rows.append((name, min(ps, key=lambda p: p.usd) if ps else book.by_name(name)))
+    else:
+        rows = [(db.name(g), book.get(g)) for g in grps]
     exact = sum(1 for _, p in rows if p and p.exact)
     stand_in = sum(1 for _, p in rows if p and not p.exact and p.usd is not None)
     none = sum(1 for _, p in rows if not p or p.usd is None)

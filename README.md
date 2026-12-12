@@ -55,11 +55,15 @@ your main deck. Run it instead of the draft assistant.
 
 ```
 .venv\Scripts\python scripts/fetch_prices.py --set TRK          # optional: fill the price cache first
-.venv\Scripts\python scripts/fetch_prices.py --cube Cube_-_Powered
+.venv\Scripts\python scripts/fetch_cube_list.py                # current Arena cube list (Wizards article)
+.venv\Scripts\python scripts/fetch_prices.py --cube-list
 .venv\Scripts\python scripts/price_overlay.py
 ```
 
-* Each pack card gets a badge `#rank $price` (#1 = most expensive in the pack).
+* Each pack card gets a badge `#rank $price · N pts` (#1 = most expensive in the pack).
+  Budget points = floor(8 × log10(price)), at least 0; the panel shows real prices and
+  points for each card and both totals for the main deck and sideboard. Cards with no
+  price can be given one in `data/prices/overrides.json`.
 * The panel lists the pack by price, then your picks with main-deck and sideboard totals.
   Every pick counts as main deck until you click it in the panel (Arena doesn't log
   sideboard moves during the draft; clicks are saved in `data/prices/sideboard.json`).

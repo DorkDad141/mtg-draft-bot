@@ -43,6 +43,13 @@ class Pack:
     boxes: dict = None
 
 
+def _right(p) -> str:
+    """Price and budget-points columns for one card."""
+    if p is None:
+        return f"{'...':>9}{'':>5}"
+    return f"{p.label():>9}{p.points_label():>5}"
+
+
 def price_ranks(values: list[float | None]) -> list[int | None]:
     """1 = most expensive; ties share a rank; cards without a price get None."""
     out = []
@@ -140,19 +147,19 @@ class PriceAssistant:
     def totals(self, d: DraftState):
         picks = self.pick_list(d)
         flags, submitted = self.main_flags(d, picks)
-        rows, main_total, side_total, unpriced = [], 0.0, 0.0, 0
+        rows, unpriced = [], 0
+        money = {True: 0.0, False: 0.0}         # in main deck -> total
+        points = {True: 0, False: 0}
         for (key, c), main in zip(picks, flags):
             p = self.prices.get(c)
             usd = p.usd if p else None
             if usd is None:
                 unpriced += main
-            elif main:
-                main_total += usd
             else:
-                side_total += usd
-            label = p.label() if p else "..."
-            rows.append((key, c, main, label))
-        return rows, main_total, side_total, unpriced, submitted, sum(flags)
+                money[main] += usd
+                points[main] += p.points
+            rows.append((key, c, main, _right(p)))
+        return rows, money, points, unpriced, submitted, sum(flags)
 
     # ---- display ------------------------------------------------------------------
     def refresh(self) -> None:
@@ -160,41 +167,41 @@ class PriceAssistant:
             d, cur = self.draft, self.current
             if d is None:
                 return
-            rows, main_total, side_total, unpriced, submitted, n_main = self.totals(d)
+            rows, money, points, unpriced, submitted, n_main = self.totals(d)
+            main_total = money[True]
             self._rows = [k for k, *_ in rows]
         pack_rows, pack_header = [], ""
         if cur is not None:
             pack_header = f"P{cur.slot[0]}P{cur.slot[1]} - {d.event_name or '?'} - {len(cur.cards)} cards"
             items = self.pack_prices(cur.cards)
             for rank, name, p in sorted(items, key=lambda x: (x[0] is None, x[0] or 0, x[1])):
-                label = p.label() if p else "..."
-                pack_rows.append((f"{('#%d' % rank) if rank else ' -':<4}{name[:26]}", label, rank == 1))
-        source = "submitted deck" if submitted else "your clicks"
-        total = f"Main deck: ${main_total:,.2f}  ({n_main} card{'' if n_main == 1 else 's'})"
-        if unpriced:
-            total += f"  +{unpriced} unpriced"
-        sub = f"Sideboard: ${side_total:,.2f}  ({len(rows) - n_main} card{'' if len(rows) - n_main == 1 else 's'}) - {source}"
+                pack_rows.append((f"{('#%d' % rank) if rank else ' -':<4}{name[:22]}", _right(p), rank == 1))
+        n_side = len(rows) - n_main
+        total = (f"Main deck: ${money[True]:,.2f}  ·  {points[True]} pts\n"
+                 f"({n_main} card{'' if n_main == 1 else 's'}"
+                 + (f", {unpriced} without a price" if unpriced else "") + ")")
+        sub = f"Sideboard: ${money[False]:,.2f} · {points[False]} pts ({n_side} card{'' if n_side == 1 else 's'})"
         pick_rows = []
         for key, c, main, label in rows:
             where = key if not key.startswith("pool") else "pool"
-            pick_rows.append((f"{where:>5} {'M' if main else 's'} {self.db.name(c)[:22]}", label, main))
+            pick_rows.append((f"{where:>5} {'M' if main else 's'} {self.db.name(c)[:18]}", label, main))
         hint = ("Main deck / sideboard from your submitted deck (Arena log)."
                 if submitted else "Click a pick to move it between main deck and sideboard.")
         if self.ui:
             if cur is not None:
-                self.ui.show_pack(pack_header, "Pack ranked by price (TCGplayer market, non-foil; ≈ = stand-in printing)",
-                                  pack_rows)
+                self.ui.show_pack(pack_header, "Ranked by price (TCGplayer market, non-foil; ≈ = stand-in "
+                                  "printing). pts = budget points = floor(8 × log10 $), min 0.", pack_rows)
             elif d.complete or d.final_pool:
                 self.ui.show_pack(f"Draft complete - {len(rows)} cards", "", [])
             self.ui.show_picks(total, sub, pick_rows, hint)
-        key = (d.draft_id, cur.slot if cur else None, round(main_total, 2), submitted)
+        key = (d.draft_id, cur.slot if cur else None, round(main_total, 2), points[True], submitted)
         if key not in self._printed and (cur is None or all(self.prices.get(c) for c in cur.cards)):
             self._printed.add(key)
             if cur is not None:
                 self.print(f"\n{pack_header}")
                 for left, right, _ in pack_rows:
-                    self.print(f"  {left:<36}{right:>10}")
-            self.print(f"  {total} | {sub}")
+                    self.print(f"  {left:<28}{right:>14}")
+            self.print("  " + total.replace("\n", " ") + " | " + sub)
 
     def pack_prices(self, cards: list[int]):
         ps = [self.prices.get(c) for c in cards]
@@ -257,7 +264,7 @@ class PriceAssistant:
                 badges = []
                 for f in found:
                     p, r = prices.get(f.key), ranks.get(f.key)
-                    text = (f"#{r} " if r else "") + (p.label() if p else "...")
+                    text = (f"#{r} " if r else "") + (f"{p.label()} · {p.points_label()} pts" if p else "...")
                     badges.append((f.art_box, text, r))
                 self.ui.set_price_badges(badges)
                 self.ui.set_status(f"Found {len(found)}/{len(cur.cards)} cards on screen"

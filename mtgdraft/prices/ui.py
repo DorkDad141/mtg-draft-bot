@@ -63,7 +63,7 @@ class PriceUI(OverlayUI):
         t.insert("end", header + "\n", "hdr")
         self._pick_offset = 2                   # row i is on text line i + 2
         for left, right, main in rows:
-            t.insert("end", f"{left[:30]:<30}{right:>9}\n", "main" if main else "side")
+            t.insert("end", f"{left[:26]:<26}{right:>14}\n", "main" if main else "side")
         self._pick_rows = len(rows)
         t.config(state="disabled")
 
@@ -74,8 +74,10 @@ class PriceUI(OverlayUI):
         lb = self.listbox
         lb.config(state="normal")
         lb.delete("1.0", "end")
+        if rows:
+            lb.insert("end", f"{'':<26}{'price':>9}{'pts':>5}\n", "dim")
         for left, right, top in rows:
-            lb.insert("end", f"{left[:30]:<30}{right:>9}\n", "top" if top else "")
+            lb.insert("end", f"{left[:26]:<26}{right:>14}\n", "top" if top else "")
         lb.config(state="disabled")
         if status:
             self.status.config(text=status)

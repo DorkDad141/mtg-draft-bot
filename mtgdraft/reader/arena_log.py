@@ -349,9 +349,18 @@ def set_and_event(d: DraftState, set_of: Callable[[int], str] | None = None) -> 
         if key.lower() in name.lower():
             event = ev
             break
+    if "cube" in name.lower():
+        return CUBE_SET, event
     m = re.match(r"^[A-Za-z]+Draft_([A-Z0-9]+)_\d+", name) or re.match(r"^([A-Z0-9]{3,4})_", name)
     set_code = m.group(1) if m else None
     if set_code is None and set_of is not None:
         counts = Counter(set_of(c) for cards in d.packs.values() for c in cards)
-        set_code = counts.most_common(1)[0][0] if counts else None
+        if counts:
+            set_code, n = counts.most_common(1)[0]
+            # A cube's packs mix cards from many sets; a set's packs are mostly one set.
+            if sum(counts.values()) >= 10 and n / sum(counts.values()) < 0.4:
+                set_code = CUBE_SET
     return set_code, event
+
+
+CUBE_SET = "Cube_-_Powered"      # the 17Lands name of the Arena Powered Cube (model files use it)

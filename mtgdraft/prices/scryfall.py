@@ -10,6 +10,10 @@ Which printing is priced:
      Rebalanced Alchemy cards ("A-Name") are priced as the original card.
   3. None: the card was never printed on paper.
 
+Budget points: floor(8 * log10(price in USD)), never below 0 (so every card under $1.34
+costs 0 points; $10 = 8, $100 = 16, $1,000 = 24). Cards with no price (e.g. Mox Jet) can
+be given one by hand in data/prices/overrides.json: {"Mox Jet": 7500, ...}.
+
 Prices are cached in data/prices/prices.json (per Arena grpId, plus the fallback per name)
 and refetched when older than max_age. Scryfall updates prices once a day.
 
@@ -20,6 +24,7 @@ a second.
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 import urllib.error
@@ -30,6 +35,17 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PRICES_FILE = REPO_ROOT / "data" / "prices" / "prices.json"
+OVERRIDES_FILE = REPO_ROOT / "data" / "prices" / "overrides.json"
+MIN_POINTS = 0
+
+
+def budget_points(usd: float | None) -> int | None:
+    """floor(8 * log10(price)), at least MIN_POINTS; None when there is no price."""
+    if usd is None:
+        return None
+    if usd <= 0:
+        return MIN_POINTS
+    return max(MIN_POINTS, math.floor(8 * math.log10(usd) + 1e-9))
 API = "https://api.scryfall.com"
 HEADERS = {"User-Agent": "mtg-draft-bot/0.1", "Accept": "application/json",
            "Content-Type": "application/json"}
@@ -53,6 +69,13 @@ class Price:
             return "n/a"
         v = f"${self.usd:,.0f}" if self.usd >= 100 else f"${self.usd:,.2f}"
         return v if self.exact else "≈" + v
+
+    @property
+    def points(self) -> int | None:
+        return budget_points(self.usd)
+
+    def points_label(self) -> str:
+        return "?" if self.usd is None else str(self.points)
 
 
 def _face_names(card: dict) -> set[str]:
@@ -107,9 +130,20 @@ class PriceBook:
             self.cards, self.names = data.get("cards", {}), data.get("names", {})
         except (OSError, ValueError):
             pass
+        self.overrides: dict[str, float] = {}
+        try:
+            raw = json.loads(OVERRIDES_FILE.read_text(encoding="utf-8"))
+            self.overrides = {k: float(v) for k, v in raw.items() if not k.startswith("_") and v is not None}
+        except (OSError, ValueError, TypeError):
+            pass
 
     # ---- lookups (cache only, never blocks on the network) --------------------------
     def get(self, grp_id: int) -> Price | None:
+        c = self.db.get(grp_id)
+        if c is not None and self.overrides:
+            v = self.overrides.get(c.name, self.overrides.get(paper_name(c.name)))
+            if v is not None:
+                return Price(v, True, "manual price (overrides.json)", time.time())
         with self._lock:
             p = self.cards.get(str(int(grp_id)))
         return Price(**p) if p else None
@@ -141,6 +175,36 @@ class PriceBook:
                 self.cards[str(g)] = asdict(p)
         self.save()
         return len(got)
+
+    def ensure_names(self, names, progress=None) -> int:
+        """Fill the per-name stand-in prices (for cards whose Arena printing isn't known yet,
+        e.g. new cube cards before Arena's card database has them)."""
+        need = [n for n in dict.fromkeys(paper_name(n) for n in names)
+                if not (self.names.get(n) and time.time() - self.names[n]["fetched"] < self.max_age)]
+        if self.offline:
+            return 0
+        done = 0
+        try:
+            for i, n in enumerate(need):
+                p = self._search_name(n)
+                with self._lock:
+                    self.names[n] = asdict(p)
+                done += 1
+                if progress and (i + 1) % 10 == 0:
+                    progress(f"name prices {i + 1}/{len(need)}")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            if progress:
+                progress(f"price fetch stopped: {e!r}")
+        self.save()
+        return done
+
+    def by_name(self, name: str) -> Price | None:
+        v = self.overrides.get(name, self.overrides.get(paper_name(name)))
+        if v is not None:
+            return Price(v, True, "manual price (overrides.json)", time.time())
+        with self._lock:
+            p = self.names.get(paper_name(name))
+        return Price(**p) if p else None
 
     def save(self) -> None:
         with self._lock:
