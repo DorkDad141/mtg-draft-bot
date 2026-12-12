@@ -432,7 +432,7 @@ class DraftAssistant:
                 if self.recorder and drawn is not None and found:
                     self.recorder.frame(cur.draft_id, cur.slot, screen, found, cur.top_keys, drawn,
                                         getattr(self.ui, "advisor_rect", None), getattr(self.ui, "opacity", 1.0))
-                elif waited > NOT_FOUND_SECONDS or (self.region is None and waited > FULL_COVER_SECONDS):
+                if not found and (waited > NOT_FOUND_SECONDS or (self.region is None and waited > FULL_COVER_SECONDS)):
                     self.ui.clear_boxes()           # pack not on screen: don't keep a black area up
                 tops_found = len({f.key for f in found if f.key in cur.top_keys})
                 self.ui.set_status(f"Found {len(found)}/{len(cur.pack)} cards on screen; "
