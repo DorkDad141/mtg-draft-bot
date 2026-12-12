@@ -73,6 +73,7 @@ class PriceAssistant:
         self.sideboard_file = sideboard_file
         self.manual_side = self._load_side()      # draft ID -> set of pick keys moved to the sideboard
         self._rows: list[str] = []                # pick key per panel row, for clicks
+        self.sort_by, self.sort_desc = "pick", False   # picks list order (panel header clicks)
         self._want = threading.Event()
         self._wake = threading.Event()
         self._printed: set = set()
@@ -132,6 +133,41 @@ class PriceAssistant:
         side = self.manual_side.get(d.draft_id, set())
         return [k not in side for k, _ in picks], False
 
+    SORT_DEFAULT_DESC = {"pick": False, "name": False, "price": True, "pts": True}
+
+    def set_sort(self, col: str) -> None:
+        """Panel header click: sort the picks by this column; again flips the direction."""
+        with self.lock:
+            if col == self.sort_by:
+                self.sort_desc = not self.sort_desc
+            else:
+                self.sort_by, self.sort_desc = col, self.SORT_DEFAULT_DESC.get(col, False)
+        self.refresh()
+
+    def sort_rows(self, rows):
+        """Main-deck cards first, sideboard at the bottom; each group by the chosen column.
+        Unpriced cards go last when sorting by price or points."""
+        def key(item):
+            i, (k, c, main, label) = item
+            p = self.prices.get(c)
+            if self.sort_by == "name":
+                v = self.db.name(c).lower()
+            elif self.sort_by == "price":
+                v = p.usd if p and p.usd is not None else None
+            elif self.sort_by == "pts":
+                v = (p.points, p.usd) if p and p.usd is not None else None
+            else:
+                v = i
+            return v
+        out = []
+        for group in (True, False):
+            items = [(i, r) for i, r in enumerate(rows) if r[2] == group]
+            have = [x for x in items if key(x) is not None]
+            none = [x for x in items if key(x) is None]
+            have.sort(key=key, reverse=self.sort_desc)
+            out += [r for _, r in have + none]
+        return out
+
     def toggle(self, row: int) -> None:
         """Panel click: move a pick between main deck and sideboard (Tk thread)."""
         with self.lock:
@@ -169,7 +205,9 @@ class PriceAssistant:
                 return
             rows, money, points, unpriced, submitted, n_main = self.totals(d)
             main_total = money[True]
+            rows = self.sort_rows(rows)
             self._rows = [k for k, *_ in rows]
+            sort = (self.sort_by, self.sort_desc)
         pack_rows, pack_header = [], ""
         if cur is not None:
             pack_header = f"P{cur.slot[0]}P{cur.slot[1]} - {d.event_name or '?'} - {len(cur.cards)} cards"
@@ -186,14 +224,15 @@ class PriceAssistant:
             where = key if not key.startswith("pool") else "pool"
             pick_rows.append((f"{where:>5} {'M' if main else 's'} {self.db.name(c)[:18]}", label, main))
         hint = ("Main deck / sideboard from your submitted deck (Arena log)."
-                if submitted else "Click a pick to move it between main deck and sideboard.")
+                if submitted else "Click a pick to move it between main deck and sideboard. "
+                "Click a column name to sort.")
         if self.ui:
             if cur is not None:
                 self.ui.show_pack(pack_header, "Ranked by price (TCGplayer market, non-foil; ≈ = stand-in "
                                   "printing). pts = budget points = floor(8 × log10 $), min 0.", pack_rows)
             elif d.complete or d.final_pool:
                 self.ui.show_pack(f"Draft complete - {len(rows)} cards", "", [])
-            self.ui.show_picks(total, sub, pick_rows, hint)
+            self.ui.show_picks(total, sub, pick_rows, hint, sort)
         key = (d.draft_id, cur.slot if cur else None, round(main_total, 2), points[True], submitted)
         if key not in self._printed and (cur is None or all(self.prices.get(c) for c in cur.cards)):
             self._printed.add(key)

@@ -14,10 +14,14 @@ GOLD, PALE, DARK = "#ffd75e", "#f3e3a6", "#2b2b30"
 
 
 class PriceUI(OverlayUI):
-    def __init__(self, on_toggle=None, **kwargs):
+    # Picks list columns (character ranges in a row): "  1-3 M Name...      $12.50   8"
+    COLUMNS = (("pick", 0, 8), ("name", 8, 26), ("price", 26, 35), ("pts", 35, 40))
+
+    def __init__(self, on_toggle=None, on_sort=None, **kwargs):
         kwargs.setdefault("title", "Draft prices")
         super().__init__(top_n=0, **kwargs)
         self.on_toggle = on_toggle            # called (in the Tk thread) with a pick row index
+        self.on_sort = on_sort                # called (in the Tk thread) with a column name
         sw = self.root.winfo_screenwidth()
         self.root.geometry(f"370x820+{sw - 380}+40")
         mono = ("Consolas", 9)                    # fixed width, so names and prices line up
@@ -39,33 +43,45 @@ class PriceUI(OverlayUI):
         self.picks.tag_configure("side", foreground="#7a7a80", overstrike=True)
         self.picks.tag_configure("main", foreground="#e6e6e6")
         self.picks.tag_configure("hdr", foreground="#9a9aa2")
+        self.picks.tag_configure("cols", foreground="#b8b8c0", underline=True)
+        self.picks.tag_configure("sorted", foreground=GOLD, underline=True)
         self.picks.bind("<Button-1>", self._click)
         self._pick_rows = 0
         self._pick_offset = 0
 
     # ---- thread-safe API ------------------------------------------------------
-    def show_picks(self, total: str, header: str, rows: list[tuple[str, str, bool]], hint: str = "") -> None:
-        """rows: (left text, price text, in main deck)."""
-        self.q.put(("picks", total, header, rows, hint))
+    def show_picks(self, total: str, header: str, rows: list[tuple[str, str, bool]], hint: str = "",
+                   sort: tuple[str, bool] = ("pick", False)) -> None:
+        """rows: (left text, price text, in main deck); sort: (column, descending) for the header."""
+        self.q.put(("picks", total, header, rows, hint, sort))
 
     def set_price_badges(self, badges: list[tuple[tuple, str, int | None]]) -> None:
         """badges: (box to anchor at (x0, y0, x1, y1), text, price rank or None)."""
         self.q.put(("pbadges", badges))
 
     # ---- Tk thread --------------------------------------------------------------
-    def _do_picks(self, total, header, rows, hint):
+    def _do_picks(self, total, header, rows, hint, sort=("pick", False)):
         self.total.config(text=total)
         if hint:
             self.hint.config(text=hint)
         t = self.picks
+        top = t.yview()[0]                      # keep the scroll position across redraws
         t.config(state="normal")
         t.delete("1.0", "end")
         t.insert("end", header + "\n", "hdr")
-        self._pick_offset = 2                   # row i is on text line i + 2
+        labels = {"pick": "pick", "name": "card", "price": "price", "pts": "pts"}
+        for col, a, b in self.COLUMNS:
+            mark = (" ▼" if sort[1] else " ▲") if col == sort[0] else ""
+            text = labels[col] + mark
+            cell = f"{text:<{b - a}}" if col in ("pick", "name") else f"{text:>{b - a}}"
+            t.insert("end", cell, "sorted" if col == sort[0] else "cols")
+        t.insert("end", "\n")
+        self._pick_offset = 3                   # row i is on text line i + 3
         for left, right, main in rows:
             t.insert("end", f"{left[:26]:<26}{right:>14}\n", "main" if main else "side")
         self._pick_rows = len(rows)
         t.config(state="disabled")
+        t.yview_moveto(top)
 
     def _do_pack(self, header, lanes, rows, status):
         """Like the assistant's panel, but narrower columns for the fixed-width font."""
@@ -83,7 +99,12 @@ class PriceUI(OverlayUI):
             self.status.config(text=status)
 
     def _click(self, e):
-        line = int(self.picks.index(f"@{e.x},{e.y}").split(".")[0])
+        line, char = map(int, self.picks.index(f"@{e.x},{e.y}").split("."))
+        if line == self._pick_offset - 1:       # the column header: sort
+            for col, a, b in self.COLUMNS:
+                if a <= char < b and self.on_sort:
+                    self.on_sort(col)
+            return "break"
         i = line - self._pick_offset
         if 0 <= i < self._pick_rows and self.on_toggle:
             self.on_toggle(i)

@@ -109,7 +109,7 @@ def main() -> int:
         from mtgdraft.overlay.window import make_dpi_aware
         from mtgdraft.prices.ui import PriceUI
         make_dpi_aware()
-        ui = PriceUI(on_toggle=lambda i: holder["a"].toggle(i), blackout=not args.no_overlay,
+        ui = PriceUI(on_toggle=lambda i: holder["a"].toggle(i), on_sort=lambda c: holder["a"].set_sort(c), blackout=not args.no_overlay,
                      exclude_from_capture=simulating and not args.capture_visible, only_over=None if simulating else "MTGA")
 
     if simulating:

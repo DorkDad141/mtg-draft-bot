@@ -148,6 +148,8 @@ Start it, then join the draft in Arena. Close the price window to stop.
 - **Main deck total:** every pick counts as main deck. **Click a pick in the panel**
   to move it to the sideboard (click again to move it back). Once you submit your
   deck in Arena, Arena's own main deck / sideboard is used instead.
+- **Sorting the picks:** click a column name (pick, card, price, pts) above your picks;
+  click it again to flip the order. Sideboard cards always stay at the bottom.
 
 Practice run, no Arena needed:
 
