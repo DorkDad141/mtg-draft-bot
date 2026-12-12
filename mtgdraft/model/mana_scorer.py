@@ -98,6 +98,23 @@ class ManaAwareScorer:
     # top-1 .368/.367 -> .378/.376, strong .392/.375 -> .404/.387, wins/agree +4.20/+3.40 ->
     # +4.17/+3.86; when the top card was a nonland source humans took it 26% -> 42%.
     rock_fixing: bool = False
+    # Early picks: blend the lane-weighted score with the card's best-lane score, weight
+    # exp(-pool size / early_tau), so first picks follow power and let colors follow (0 = off).
+    early_tau: float = 0.0
+    # Play-rate discount: a card's gain times (share of on-color decks that played it when
+    # drafted) ** play_beta. Values are learned from decks that played the card, which
+    # overstates cards that need a special deck (Portal to Phyrexia, Zuran Orb). play_rates:
+    # {name: [played, in pool]} from scripts/play_rates.py; play_prior pseudo-decks at 1.0.
+    play_rates: object = None
+    play_beta: float = 0.0
+    play_prior: float = 50.0
+    # On-color land bonus (user preference): from pool size land_bonus_from on, a nonbasic
+    # land that makes one of a lane's main colors gets land_bonus in that lane (fetchlands
+    # times fetch_mult). In score units (0.01 ~ +0.25% win rate).
+    land_bonus: float = 0.0
+    land_bonus_from: int = 4
+    fetch_mult: float = 1.5
+    fetch_names: frozenset = frozenset()
     never_pick: frozenset = BASIC_LANDS
     _pre: dict = field(default_factory=dict, repr=False)
 
@@ -156,6 +173,20 @@ class ManaAwareScorer:
             basics_here = [self._idx[BASIC_OF[COLORS[x]]] for x in mains if BASIC_OF[COLORS[x]] in self._idx]
             land_thr[li] = max(val[li][basics_here].mean() if basics_here else 0.0, r[li])
         self._val, self._r, self._dead, self._land_thr = val, r, dead, land_thr
+        self.prepare_extras()
+
+    def prepare_extras(self) -> None:
+        """Recompute the play-rate multipliers and fetchland flags (after changing settings)."""
+        names = self.card_names
+        n = len(names)
+        # Play-rate multipliers (1.0 for cards without data, e.g. live-valued new cards).
+        self._play = np.ones(n)
+        if self.play_rates and self.play_beta:
+            for nm, (pl, have) in self.play_rates.items():
+                i = self._idx.get(nm)
+                if i is not None:
+                    self._play[i] = ((pl + self.play_prior) / (have + self.play_prior)) ** self.play_beta
+        self._fetch = np.array([nm in self.fetch_names for nm in names])
         # One shared baseline for comparing lanes: a near-useless card's value, set-wide.
         self._base = float(np.quantile(self._w[self._spell], self.dead_quantile)) if self._spell.any() else 0.0
         self._sd = float(np.std(self._w[self._spell])) if self._spell.any() else 1.0
@@ -334,12 +365,22 @@ class ManaAwareScorer:
                 continue
             st2 = self._deck(pool_idx, s2)[0]
             fix[:, j] = self.fixing_weight * np.clip(st2 - strength, 0, None)
-        score = wts @ (gain + fix)
+        gain = gain * self._play[cand][None, :]
+        total = gain + fix
+        if self.land_bonus and len(pool_idx) >= self.land_bonus_from:
+            lands = self._is_land[cand] & ~self._is_basic[cand]
+            if lands.any():
+                on = (self.mana.produces[cand][None, :, :] & self._main_mask[:, None, :]).any(2) & lands[None, :]
+                total = total + self.land_bonus * on * np.where(self._fetch[cand], self.fetch_mult, 1.0)[None, :]
+        score = wts @ total
+        if self.early_tau:
+            a = np.exp(-len(pool_idx) / self.early_tau)
+            score = (1 - a) * score + a * total.max(0)
         pool_syn = self.synergy_weight * (self._V[pool_idx].sum(0) @ self._V[cand].T) if len(pool_idx) \
             else np.zeros(len(cand))
         raw = self._w[cand] + pool_syn
         fit = wts @ p
-        return score + self.tiebreak * raw, raw, pool_syn, fit, wts, gain + fix
+        return score + self.tiebreak * raw, raw, pool_syn, fit, wts, total
 
     # ---- public API (same shape as the other scorers) -------------------------------
     def lanes(self, pool: list[str], top: int = 3) -> list[tuple[str, float, int]]:

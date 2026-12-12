@@ -103,7 +103,38 @@ _cache: dict[tuple, "PickScorer | None"] = {}
 # The mana-aware scorer's shared settings, chosen on validation drafts of TRK, SOS and
 # Powered Cube (the same values were best for all three).
 MANA_TEMPERATURE = 0.025
+# Pick tweaks (scripts/eval_pick_tweaks.py, 1,500 val + 1,500 test held-out 2025 cube drafts):
+# play-rate discount beta 3: top-1 .378/.376 -> .409/.408, strong .404/.387 -> .444/.430,
+#   wins/agree +4.17/+3.86 -> +4.67/+3.74 (with early 2). Needs play_rates.<set>.<event>.json.
+# early-pick blend tau 2: neutral (top-1 -.001, wins/agree +.1); first picks follow power.
+# on-color land bonus (user preference, from P1P5, fetchlands x1.5): 0.002 free on val
+#   (top-1 .378, wins/agree +4.35); 0.005 costs ~2 points of top-1. --land-bonus to change.
+PICK_PLAY_BETA = 3.0
+PICK_EARLY_TAU = 2.0
+LAND_BONUS = 0.002
 MANA_REPLACEMENT_QUANTILE = 0.5
+
+
+_FETCH_RX = r"sacrifice [^:]*: search your library for an? (?:basic )?(?:land|plains|island|swamp|mountain|forest)"
+FETCHLANDS = frozenset({"Arid Mesa", "Bloodstained Mire", "Flooded Strand", "Marsh Flats", "Misty Rainforest",
+                        "Polluted Delta", "Scalding Tarn", "Verdant Catacombs", "Windswept Heath",
+                        "Wooded Foothills", "Prismatic Vista", "Fabled Passage", "Evolving Wilds",
+                        "Terramorphic Expanse"})
+
+
+def fetch_names(card_names) -> frozenset:
+    """Fetchlands among card_names: lands whose rules text sacrifices them to search for a
+    land (data/live/oracle.json from Scryfall), plus a built-in list."""
+    import json
+    import re
+    out = set(FETCHLANDS)
+    path = Path(__file__).resolve().parents[2] / "data" / "live" / "oracle.json"
+    if path.exists():
+        rx = re.compile(_FETCH_RX, re.I)
+        for nm, o in json.loads(path.read_text(encoding="utf-8")).items():
+            if "Land" in (o.get("type_line") or "") and rx.search(o.get("oracle_text") or ""):
+                out.add(nm)
+    return frozenset(n for n in card_names if n in out)
 
 
 def load_scorer(set_code: str | None, event: str = "PremierDraft",
@@ -143,6 +174,14 @@ def load_scorer(set_code: str | None, event: str = "PremierDraft",
                                               lane_beta=lm.get("beta"), slack=lm.get("slack", 2),
                                               splash_basics=lm.get("splash_basics", 2),
                                               land_utility=names.get("meta", {}).get("source", "game") == "game")
+                sc = _cache[key]
+                rates_path = Path(models_dir) / f"play_rates.{set_code}.{event}.json"
+                if rates_path.exists():
+                    sc.play_rates = json.loads(rates_path.read_text(encoding="utf-8"))
+                    sc.play_beta = PICK_PLAY_BETA
+                sc.early_tau, sc.land_bonus = PICK_EARLY_TAU, LAND_BONUS
+                sc.fetch_names = fetch_names(sc.card_names)
+                sc.prepare_extras()
             elif card_info is not None:
                 from .deck_scorer import DeckAwareScorer
                 _cache[key] = DeckAwareScorer(fm, names["cards"], card_info)

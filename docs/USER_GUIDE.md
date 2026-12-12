@@ -64,6 +64,18 @@ current run (how often each card is picked, played and wins). Run it after
 If 17Lands ever lists a newer "Powered Cube" dataset (`download_17lands.py --list`),
 run the two cube commands above to retrain on it, then this again.
 
+### Pick tweaks (on by default)
+
+- **Play-rate discount.** Cards that drafters often leave in the sideboard even when on
+  color (Portal to Phyrexia, Zuran Orb, combo pieces) are discounted, so "only good in the
+  right deck" cards don't outrank staples. It uses `data/models/play_rates.<set>.<event>.json`;
+  after downloading new 17Lands game data, rebuild it with
+  `.venv\Scripts\python scripts/play_rates.py --set Cube_-_Powered`.
+- **Early picks follow power.** Your first picks lean on raw card strength; colors phase in.
+- **On-color lands.** From P1P5, nonbasic lands that make your likely colors get a small
+  boost, fetchlands 1.5x. Make it stronger with `--land-bonus 0.005` (costs a little
+  agreement with strong drafters in tests) or turn it off with `--land-bonus 0`.
+
 > You can skip this step: if a set has no model yet, the assistant downloads the
 > data and trains one by itself when the draft starts (takes a minute or two).
 > Run it yourself when you want fresher data for a set you already have.
@@ -168,6 +180,7 @@ Practice run, no Arena needed:
 | Refresh a set's 17Lands data | `.venv\Scripts\python scripts/download_17lands.py --set TRK --event PremierDraft --types draft game` |
 | Retrain after refreshing | `.venv\Scripts\python scripts/train_deck_model.py --set TRK` |
 | Pre-fetch a set's prices | `.venv\Scripts\python scripts/fetch_prices.py --set TRK` |
+| Rebuild play rates after new game data | `.venv\Scripts\python scripts/play_rates.py --set Cube_-_Powered` |
 | Value new cube cards (every few days) | `.venv\Scripts\python scripts/update_live_values.py` |
 | Get a new cube run's card list | `.venv\Scripts\python scripts/fetch_cube_list.py` |
 | Pre-fetch cube prices | `.venv\Scripts\python scripts/fetch_prices.py --cube-list` |

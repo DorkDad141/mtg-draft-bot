@@ -445,6 +445,30 @@ also incomplete), so compare the builder rows.
   builder (the free build and the judge are independent of A). Bot-only pods also make
   free-built decks wide (3+splash 47-61% in TRK), more than humans build.
 
+## Pick tweaks (2026-12-12, default)
+
+From the user's live cube draft: Sowing Mycospawn ranked over Mana Drain at P1P1, and
+Portal to Phyrexia was a top pick with no Tinker/ramp in the pool. Cause: values are learned
+from decks that played the card, so "needs a special deck" cards look strong, and the
+castability discount dominated pick 1. Three settings in ManaAwareScorer, defaults in
+scorer.py (scripts/eval_pick_tweaks.py, 1,500 val + 1,500 test held-out drafts):
+
+| setting | top-1 val/test | strong val/test | wins/agree val/test |
+|---|---|---|---|
+| before | .378/.376 | .404/.387 | +4.17/+3.86 |
+| early tau 2 | .377/.376 | .405/.387 | +4.28/+3.98 |
+| + play beta 3 | .409/.408 | .444/.430 | +4.67/+3.74 |
+| + land 0.005 | .389/.387 | .421/.409 | +4.97/+3.53 |
+
+- Play rate = played / in pool among 2025 deck builds whose colors (main + splash) cover the
+  card, training split only, prior 50 decks at 100% (scripts/play_rates.py). Gain x rate^3.
+  Portal 68% -> x0.32, Mycospawn 67%, Zuran Orb 33%, Mana Drain 96%. New (live-valued)
+  cards have no rate and get x1.
+- Land bonus is a user preference; shipped at 0.002 (free on val alone: top-1 .378,
+  wins/agree +4.35). `--land-bonus` changes it.
+- The user's 2026-12-12 draft: agreement 17-18/45 -> 23/45; Mana Drain now #1 at P1P1;
+  Portal at P2P8 dropped from a clear #1 to a near-tie with Occult Epiphany.
+
 ## Deck-aware scorer (2026-11-26, previous default)
 - Problem found: the plain scorer (card value + synergy with the whole pool) was
   color-blind. Bot-drafted SOS pools had only 50% of nonland cards castable in their best

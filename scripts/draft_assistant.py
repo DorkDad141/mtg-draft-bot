@@ -144,6 +144,8 @@ def main() -> int:
     ap.add_argument("--no-shield", action="store_true",
                     help="Black out only the located non-top cards, instead of covering the whole pack "
                          "area from the moment you pick until the next pack is ranked")
+    ap.add_argument("--land-bonus", type=float, default=None,
+                    help="On-color nonbasic land bonus from P1P5, fetchlands x1.5 (default 0.002; 0.005 = stronger)")
     ap.add_argument("--no-auto-train", action="store_true", help="Don't download/train a model for a new set")
     ap.add_argument("--sim-17lands", metavar="SET", help="Simulate a held-out 17Lands draft of SET")
     ap.add_argument("--sim-event", default="PremierDraft")
@@ -156,6 +158,9 @@ def main() -> int:
     ap.add_argument("--fake-screen", action="store_true", help="Simulations: show packs in a fake Arena window")
     ap.add_argument("--capture-visible", action="store_true", help="Let screenshots see the overlay (testing)")
     args = ap.parse_args()
+    if args.land_bonus is not None:
+        from mtgdraft.model import scorer as _scorer_mod
+        _scorer_mod.LAND_BONUS = args.land_bonus
 
     simulating = bool(args.sim_17lands or args.sim_logs)
     if args.fake_screen and not simulating:
