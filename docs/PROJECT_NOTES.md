@@ -587,6 +587,22 @@ Decisions:
   than color in replay (better intrinsically, with more sensible partners: The One Ring
   -> artifact deck, Twisted Landscape -> fetches/reanimator). Kept "text" as default.
   Card-specific combos (Painter's Servant) still need raw data.
+  Mana-source fixing bonus (2026-12-12). Reviewing the user's live cube draft showed
+  nonland mana sources ranked far above their value late in packs (Relic of Sauron and
+  Lion's Eye Diamond above Jace, Mox Opal top at P3P14): the scorer added the full deck
+  strength gained from one more source. scripts/eval_fixing.py on 2025 held-out drafts
+  (1,500 val / 1,500 test):
+      rocks + lands (old) top1 .368/.367 strong .392/.375 wins/agree +4.20/+3.40
+      lands only          top1 .378/.376 strong .404/.387 wins/agree +4.17/+3.86
+      half bonus          top1 .370/.368 strong .395/.379 wins/agree +3.94/+3.76
+      no fixing           top1 .359/.358 strong .386/.368 wins/agree +3.97/+3.94
+  When the top card was a nonland source, humans took it 26% (old) vs 42% (lands only).
+  Now ManaAwareScorer.rock_fixing = False (rocks still count as sources for castability).
+  Open: Zuran Orb keeps a high 2025 value (+0.069, rank 31) though this run's drafters
+  let it wheel (15% pick rate); watch it, don't hand-tune.
+  Also fixed: the blackout was erased every second after 3 s when not recording (the
+  "pack not on screen" clear was the else of the recorder check); only hit rehearsals
+  and --no-record runs.
   End-to-end on the user's first live cube draft (2026-12-12, 45 picks): ~2.4 unknown
   cards per pack; top pick = user's pick 14/45 before live values, 18/45 after.
 - Budget points for the price overlay: floor(8 * log10(USD)), min 0 (user's formula; the

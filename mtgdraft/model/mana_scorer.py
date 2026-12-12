@@ -91,6 +91,13 @@ class ManaAwareScorer:
                                        # learned from decklists that include basic lands: game data)
     strength_mode: str = "deck"        # "deck": value of the best 23 over a shared baseline; "above": over each lane's bar
     splashes: bool = True
+    fixing_weight: float = 1.0         # scale on the fixing bonus (strength gained as a mana source)
+    # Only lands get the fixing bonus. Nonland mana sources (Moxen, Signets, Lotus Petal, LED...)
+    # still count as sources for castability, but the bonus made them top picks far too often:
+    # held-out 2025 cube drafts (scripts/eval_fixing.py, 1,500 val + 1,500 test drafts),
+    # top-1 .368/.367 -> .378/.376, strong .392/.375 -> .404/.387, wins/agree +4.20/+3.40 ->
+    # +4.17/+3.86; when the top card was a nonland source humans took it 26% -> 42%.
+    rock_fixing: bool = False
     never_pick: frozenset = BASIC_LANDS
     _pre: dict = field(default_factory=dict, repr=False)
 
@@ -319,13 +326,14 @@ class ManaAwareScorer:
             gain = np.where(useless, 0.0, gain)
         # Fixing: how much the card raises each lane's strength as a mana source.
         fix = np.zeros_like(gain)
-        makers = np.flatnonzero(self.mana.produces[cand].any(1) & ~self._is_basic[cand])
+        makers = np.flatnonzero(self.mana.produces[cand].any(1) & ~self._is_basic[cand]
+                                & (self._is_land[cand] | self.rock_fixing)) if self.fixing_weight else []
         for j in makers:
             s2 = self._sources(pool_idx, extra=cand[j])
             if np.allclose(s2, src):
                 continue
             st2 = self._deck(pool_idx, s2)[0]
-            fix[:, j] = np.clip(st2 - strength, 0, None)
+            fix[:, j] = self.fixing_weight * np.clip(st2 - strength, 0, None)
         score = wts @ (gain + fix)
         pool_syn = self.synergy_weight * (self._V[pool_idx].sum(0) @ self._V[cand].T) if len(pool_idx) \
             else np.zeros(len(cand))
