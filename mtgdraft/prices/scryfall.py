@@ -12,10 +12,12 @@ Which printing is priced:
      needs recent sales, so rarely sold cards like Mox Jet often have none), the cheapest
      regular printing's Cardmarket price (EUR, via Scryfall), converted to what it would
      likely cost on TCGplayer: times the median TCGplayer-USD / Cardmarket-EUR ratio of
-     $100+ printings that have both prices (about 1.24 in Dec 2026; cards that expensive
+     $100+ printings that have both prices (about 1.3 in Dec 2026; cards that expensive
      cost more on TCGplayer than the exchange rate alone says). If that sample can't be
      fetched, the day's ECB exchange rate (frankfurter.app; 1.10 if unreachable).
-  4. None: the card was never printed on paper, or has no price anywhere.
+  4. Foil ("f$"): cards only ever printed in foil (Mystery Booster 2 / Commander playtest
+     cards such as Oracle of the Alpha and Jet Collector): the cheapest TCGplayer foil price.
+  5. None: the card was never printed on paper, or has no price anywhere.
 
 Budget points: floor(8 * log10(price in USD)), never below 0 (so every card under $1.34
 costs 0 points; $10 = 8, $100 = 16, $1,000 = 24). Cards with no price (e.g. Mox Jet) can
@@ -75,12 +77,13 @@ class Price:
     printing: str          # e.g. "STA 42", "" when there is no paper printing
     fetched: float
     eur: bool = False      # True: converted from a Cardmarket (EUR) price
+    foil: bool = False     # True: TCGplayer foil price (the card was only printed in foil)
 
     def label(self) -> str:
         if self.usd is None:
             return "n/a"
         v = f"${self.usd:,.0f}" if self.usd >= 100 else f"${self.usd:,.2f}"
-        return ("€" + v) if self.eur else v if self.exact else "≈" + v
+        return ("€" + v) if self.eur else ("f" + v) if self.foil else v if self.exact else "≈" + v
 
     @property
     def points(self) -> int | None:
@@ -98,6 +101,14 @@ def _face_names(card: dict) -> set[str]:
 
 def _usd(card: dict) -> float | None:
     v = (card.get("prices") or {}).get("usd")
+    try:
+        return float(v) if v else None
+    except ValueError:
+        return None
+
+
+def _usd_foil(card: dict) -> float | None:
+    v = (card.get("prices") or {}).get("usd_foil")
     try:
         return float(v) if v else None
     except ValueError:
@@ -332,6 +343,12 @@ class PriceBook:
                 ratio = self.tcg_per_eur()
                 return Price(round(eur * ratio, 2), False,
                              f"{_printing(best)} (Cardmarket €{eur:,.2f} x {ratio:.2f})", time.time(), eur=True)
+        # Only ever printed in foil (e.g. Mystery Booster 2 / Commander playtest cards):
+        # the cheapest TCGplayer foil price.
+        priced = [c for c in paper if _usd_foil(c) is not None]
+        if priced:
+            best = min(priced, key=_usd_foil)
+            return Price(_usd_foil(best), False, f"{_printing(best)} (foil only)", time.time(), foil=True)
         return Price(None, False, "", time.time())
 
     def tcg_per_eur(self) -> float:
