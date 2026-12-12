@@ -8,7 +8,11 @@ Which printing is priced:
      ...) have no paper price. They get the cheapest regular non-foil paper printing of
      the card name: no promos, showcase, borderless, extended-art or oversized versions.
      Rebalanced Alchemy cards ("A-Name") are priced as the original card.
-  3. None: the card was never printed on paper.
+  3. Cardmarket ("€"): when no printing has a TCGplayer price (TCGplayer's market price
+     needs recent sales, so rarely sold cards like Mox Jet often have none), the cheapest
+     regular printing's Cardmarket price (EUR, via Scryfall), converted to USD at the day's
+     ECB rate (frankfurter.app; 1.10 if that can't be reached).
+  4. None: the card was never printed on paper, or has no price anywhere.
 
 Budget points: floor(8 * log10(price in USD)), never below 0 (so every card under $1.34
 costs 0 points; $10 = 8, $100 = 16, $1,000 = 24). Cards with no price (e.g. Mox Jet) can
@@ -50,6 +54,9 @@ API = "https://api.scryfall.com"
 HEADERS = {"User-Agent": "mtg-draft-bot/0.1", "Accept": "application/json",
            "Content-Type": "application/json"}
 DAY = 24 * 3600
+NO_PRICE_AGE = 6 * 3600        # retry cards without a price sooner: market prices come and go
+RATE_URL = "https://api.frankfurter.app/latest?from=EUR&to=USD"
+DEFAULT_EUR_USD = 1.10
 
 # Arena expansion codes that differ from Scryfall's.
 SET_ALIASES = {"DAR": "dom"}
@@ -63,12 +70,13 @@ class Price:
     exact: bool            # True: the Arena card's own printing; False: a stand-in printing
     printing: str          # e.g. "STA 42", "" when there is no paper printing
     fetched: float
+    eur: bool = False      # True: converted from a Cardmarket (EUR) price
 
     def label(self) -> str:
         if self.usd is None:
             return "n/a"
         v = f"${self.usd:,.0f}" if self.usd >= 100 else f"${self.usd:,.2f}"
-        return v if self.exact else "≈" + v
+        return ("€" + v) if self.eur else v if self.exact else "≈" + v
 
     @property
     def points(self) -> int | None:
@@ -86,6 +94,14 @@ def _face_names(card: dict) -> set[str]:
 
 def _usd(card: dict) -> float | None:
     v = (card.get("prices") or {}).get("usd")
+    try:
+        return float(v) if v else None
+    except ValueError:
+        return None
+
+
+def _eur(card: dict) -> float | None:
+    v = (card.get("prices") or {}).get("eur")
     try:
         return float(v) if v else None
     except ValueError:
@@ -125,9 +141,11 @@ class PriceBook:
         self._net = threading.Lock()
         self.cards: dict[str, dict] = {}      # str(grpId) -> Price fields
         self.names: dict[str, dict] = {}      # paper name -> fallback Price fields
+        self.rate: dict = {}                  # {"rate": EUR->USD, "fetched": time}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             self.cards, self.names = data.get("cards", {}), data.get("names", {})
+            self.rate = data.get("eur_usd") or {}
         except (OSError, ValueError):
             pass
         self.overrides: dict[str, float] = {}
@@ -150,7 +168,10 @@ class PriceBook:
 
     def fresh(self, grp_id: int) -> bool:
         p = self.get(grp_id)
-        return p is not None and time.time() - p.fetched < self.max_age
+        return p is not None and time.time() - p.fetched < self._age(p.usd)
+
+    def _age(self, usd) -> float:
+        return self.max_age if usd is not None else min(self.max_age, NO_PRICE_AGE)
 
     # ---- fetching -----------------------------------------------------------------
     def ensure(self, grp_ids, progress=None) -> int:
@@ -180,7 +201,8 @@ class PriceBook:
         """Fill the per-name stand-in prices (for cards whose Arena printing isn't known yet,
         e.g. new cube cards before Arena's card database has them)."""
         need = [n for n in dict.fromkeys(paper_name(n) for n in names)
-                if not (self.names.get(n) and time.time() - self.names[n]["fetched"] < self.max_age)]
+                if not (self.names.get(n) and time.time() - self.names[n]["fetched"]
+                        < self._age(self.names[n]["usd"]))]
         if self.offline:
             return 0
         done = 0
@@ -208,7 +230,8 @@ class PriceBook:
 
     def save(self) -> None:
         with self._lock:
-            data = {"version": 1, "source": "Scryfall (TCGplayer market price, USD, non-foil)",
+            data = {"version": 1, "source": "Scryfall (TCGplayer market price, USD, non-foil; "
+                    "else Cardmarket EUR converted)", "eur_usd": self.rate,
                     "cards": self.cards, "names": self.names}
             text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -270,7 +293,7 @@ class PriceBook:
         name = paper_name(c.name)
         with self._lock:
             hit = self.names.get(name)
-        if hit and time.time() - hit["fetched"] < self.max_age:
+        if hit and time.time() - hit["fetched"] < self._age(hit["usd"]):
             return Price(**hit)
         p = self._search_name(name)
         with self._lock:
@@ -290,10 +313,28 @@ class PriceBook:
                 raise
             cards += r.get("data", [])
             url = r.get("next_page") if r.get("has_more") else None
-        priced = [c for c in cards if _usd(c) is not None and _is_paper(c)]
-        regular = [c for c in priced if _is_regular(c)]
-        pool = regular or priced
-        if not pool:
-            return Price(None, False, "", time.time())
-        best = min(pool, key=_usd)
-        return Price(_usd(best), False, _printing(best), time.time())
+        paper = [c for c in cards if _is_paper(c)]
+        for price_of in (_usd, _eur):
+            priced = [c for c in paper if price_of(c) is not None]
+            pool = [c for c in priced if _is_regular(c)] or priced
+            if pool:
+                best = min(pool, key=price_of)
+                if price_of is _usd:
+                    return Price(_usd(best), False, _printing(best), time.time())
+                eur = _eur(best)
+                return Price(round(eur * self.eur_usd(), 2), False,
+                             f"{_printing(best)} (Cardmarket €{eur:,.2f})", time.time(), eur=True)
+        return Price(None, False, "", time.time())
+
+    def eur_usd(self) -> float:
+        """Today's EUR -> USD rate (ECB reference rate via frankfurter.app), cached a day."""
+        if self.rate.get("rate") and time.time() - self.rate.get("fetched", 0) < DAY:
+            return float(self.rate["rate"])
+        try:
+            req = urllib.request.Request(RATE_URL, headers={"User-Agent": "mtg-draft-bot/0.1"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                rate = float(json.loads(r.read())["rates"]["USD"])
+            self.rate = {"rate": rate, "fetched": time.time()}
+            return rate
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError):
+            return float(self.rate.get("rate") or DEFAULT_EUR_USD)

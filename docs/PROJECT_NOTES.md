@@ -556,9 +556,18 @@ Decisions:
 - Cube drafts are now recognised as Cube_-_Powered: by "cube" in the event name, or when no
   set reaches 40% of the cards seen (before, the most common set code would have won).
 - Budget points for the price overlay: floor(8 * log10(USD)), min 0 (user's formula; the
-  min-0 clamp is ours, since cards under $1 would otherwise score negative). Cards with no
-  TCGplayer price (Mox Emerald/Jet/Sapphire; digital-only Jet Collector, Oracle of the
-  Alpha) can be priced by hand in data/prices/overrides.json.
+  min-0 clamp is ours, since cards under $1 would otherwise score negative).
+- Cards with no TCGplayer market price (it needs recent sales; Mox Emerald/Jet/Sapphire had
+  none on 2026-12-12, and Black Lotus had none on 2026-12-01 but did later) fall back to the
+  cheapest regular printing's Cardmarket EUR price x the ECB rate (frankfurter.app), shown
+  as "€$". Unpriced entries are retried after 6 h. Hand-set prices in
+  data/prices/overrides.json beat everything. Only the digital-only Jet Collector and
+  Oracle of the Alpha remain unpriced.
+- 17Lands: the public *datasets* (raw drafts/games, what train_deck_model.py needs) have no
+  Powered Cube run after 2025-11-23, but the live card-ratings endpoint
+  (/card_ratings/data?expansion=Cube - Powered&format=PremierDraft) covers the current run:
+  all 540 cards, mtga_id, seen/pick counts, avg_seen, game_count, play_rate, win_rate (in
+  deck). Drawn/GIH win rates were null 4 days into the run.
 
 ## Known gotchas
 - P1P1: RESOLVED for Arena logs. Draft.Notify includes P1P1 with all 14 cards (checked on

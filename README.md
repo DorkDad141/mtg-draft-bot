@@ -63,7 +63,8 @@ your main deck. Run it instead of the draft assistant.
 * Each pack card gets a badge `#rank $price · N pts` (#1 = most expensive in the pack).
   Budget points = floor(8 × log10(price)), at least 0; the panel shows real prices and
   points for each card and both totals for the main deck and sideboard. Cards with no
-  price can be given one in `data/prices/overrides.json`.
+  TCGplayer price get Cardmarket's (EUR, converted; shown as `€$`), and any card can be
+  priced by hand in `data/prices/overrides.json`.
 * The panel lists the pack by price, then your picks with main-deck and sideboard totals.
   Every pick counts as main deck until you click it in the panel (Arena doesn't log
   sideboard moves during the draft; clicks are saved in `data/prices/sideboard.json`).
