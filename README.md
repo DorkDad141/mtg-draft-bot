@@ -118,7 +118,8 @@ from each drafter's main-deck picks and uses their match record.
 When a format adds cards before 17Lands publishes raw data (cube runs), the new cards
 get values from 17Lands' live card stats (pick rate, how late seen, play rate, in-deck
 win rate), mapped to the model's value scale by a ridge regression fitted on the cards
-both know, with synergy vectors averaged over known cards of the same colors. Saved to
+both know, with synergy vectors guessed from each card's rules text (a ridge regression
+from text, types and mechanic tags to known cards' vectors; `mtgdraft/model/synergy_text.py`). Saved to
 `data/models/live.<set>.<event>.json`; `load_scorer` adds them automatically.
 
 ## Evaluating picks

@@ -16,10 +16,9 @@ Here those stats are turned into a model value:
     lanes;
   * a ridge regression from features to target, fitted on the cards both sources know
     (lambda by cross-validation), then applied to the unknown cards.
-An unknown card's synergy vector is the average of the known cards with the same colors
-(so it pairs with lands and other cards like a typical card of its colors), and its own
-value is set so its effective value equals the prediction. It has no card-specific
-synergy: that needs raw data.
+An unknown card's synergy vector is guessed from its rules text (synergy_text.py: a
+ridge regression from text, types and mechanic tags to the synergy vectors of known
+cards), and its own value is set so its effective value equals the prediction.
 
 The result is saved to data/models/live.<set>.<event>.json and added to the model by
 load_scorer (scorer.py).
@@ -148,9 +147,15 @@ def build_scorer(fm, names, info, **kw):
 
 
 def impute(fm, names: list[str], info: dict, feats: dict[str, np.ndarray], targets: list[str],
-           train: list[str] | None = None, scorer_kw: dict | None = None):
+           train: list[str] | None = None, scorer_kw: dict | None = None, synergy: str = "text",
+           oracle: dict | None = None, values_override: dict | None = None):
     """Values for `targets` (cards to add or replace), learned from `train` (default: every
     model card with live stats that is not a target).
+
+    synergy: how to guess synergy vectors: "text" (from rules text, synergy_text.py; falls
+    back to color_mean for cards without text), "color_mean" or "zero".
+    values_override: {name: effective value} to use instead of the live-stat prediction
+    (for tests that isolate the synergy guess).
 
     Returns ({name: {"w": value, "V": synergy vector}}, diagnostics)."""
     from .fm import FactorizationMachine
@@ -169,34 +174,44 @@ def impute(fm, names: list[str], info: dict, feats: dict[str, np.ndarray], targe
     # No live stats at all: a typical card (the median known value).
     for n in targets:
         pred.setdefault(n, float(np.median(y)))
+    if values_override:
+        pred.update(values_override)
 
-    # Synergy vectors: the mean of known (training) cards with the same colors.
+    # Synergy vectors, guessed from training cards only.
+    from . import synergy_text as st
     k = fm.config.k
-    by_color: dict[str, list[int]] = {}
-    for n in train:
-        by_color.setdefault(color_key(info, n), []).append(idx[n])
-    all_rows = [idx[n] for n in train]
-
-    def mean_v(name):
-        rows = by_color.get(color_key(info, name)) or all_rows
-        return fm.V[rows].mean(0) if k else np.zeros(0, np.float32)
-
-    # Effective value = w + basic-land synergy; set w so the effective value is the prediction.
     new = [n for n in targets if n not in idx]
     aug_names = list(names) + new
-    V = np.vstack([fm.V, np.zeros((len(new), fm.V.shape[1]), fm.V.dtype)]) if k else fm.V
-    w = np.concatenate([fm.w_card, np.zeros(len(new), fm.w_card.dtype)])
     aug_idx = {n: i for i, n in enumerate(aug_names)}
+    Vfull = np.vstack([fm.V, np.zeros((len(new), fm.V.shape[1]), fm.V.dtype)]).astype(float) if k else None
+    colors = [color_key(info, n) for n in aug_names]
+    tr_rows = [aug_idx[n] for n in train]
+    tg_rows = [aug_idx[n] for n in targets]
+    guess = {}
+    if k and synergy != "zero":
+        guess_rows = st.predict("color_mean", None, Vfull, colors, tr_rows, tg_rows)
+        if synergy == "text":
+            oracle = oracle if oracle is not None else st.load_oracle()
+            has = [r for r, n in enumerate(targets) if n in oracle]
+            tr_txt = [r for r, n in zip(tr_rows, train) if n in oracle]
+            if has and tr_txt:
+                X = st.text_features(aug_names, oracle)
+                guess_rows[has] = st.predict("text", X, Vfull, colors, tr_txt, [tg_rows[r] for r in has])
+        guess = {n: guess_rows[r] for r, n in enumerate(targets)}
+
+    # Effective value = w + basic-land synergy; set w so the effective value is the prediction.
+    V = Vfull.astype(fm.V.dtype) if k else fm.V
+    w = np.concatenate([fm.w_card, np.zeros(len(new), fm.w_card.dtype)])
     for n in targets:
         if k:
-            V[aug_idx[n]] = mean_v(n)
+            V[aug_idx[n]] = guess.get(n, 0.0)
         w[aug_idx[n]] = 0.0
     tmp = FactorizationMachine(fm.config)
     tmp.bias, tmp.w_cov, tmp.w_card, tmp.V = fm.bias, fm.w_cov, w, V
     syn = effective_values(build_scorer(tmp, aug_names, info, **scorer_kw))
     out = {n: {"w": float(pred[n] - syn[aug_idx[n]]), "V": [float(x) for x in (V[aug_idx[n]] if k else [])],
                "predicted_value": float(pred[n]), "live_stats": n in feats} for n in targets}
-    diag = {"train_cards": len(train), "cv_rank_corr": cv_corr, "lambda": lam,
+    diag = {"train_cards": len(train), "cv_rank_corr": cv_corr, "lambda": lam, "synergy": synergy,
             "coef": dict(zip(FEATURES, map(float, model.b))), "no_stats": [n for n in targets if n not in feats]}
     return out, diag
 

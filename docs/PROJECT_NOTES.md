@@ -570,7 +570,25 @@ Decisions:
   Live stats recover all the agreement lost (wins/agree within noise of the full model).
   Caveat: pick rate *is* human pick behavior, so agreement with humans flatters it a
   little; the wins/agree column is the fairer test, and there it matches the full model.
-  New cards get no card-specific synergy (combos), which needs raw data.
+  Synergy for new cards (2026-12-12). 17Lands' live endpoint ignores deck-color filters
+  (colors=WU etc. return identical numbers), so there is no live per-archetype signal.
+  Synergy vectors are guessed from rules text instead (mtgdraft/model/synergy_text.py:
+  kernel ridge from TF-IDF of oracle words/pairs, types, keywords, colors, mana value plus
+  hand-written mechanic tags, lambda 3; oracle text cached in data/live/oracle.json).
+  5-fold CV on 534 known cards, correlation of predicted vs true pair synergies
+  (new card x each known card): same-color mean 0.27, text kNN 0.33-0.39, text ridge 0.43,
+  text+tags ridge 0.45. Draft replay (3 seeds x 1,500 drafts, hidden cards given their
+  true value and only the synergy guess varied):
+      true+no syn    top1 .358  strong .366  hidden-pick pct .703
+      true+color syn top1 .362  strong .366  hidden-pick pct .709
+      true+text syn  top1 .362  strong .368  hidden-pick pct .710
+      full model     top1 .367  strong .375  hidden-pick pct .718
+  So synergy is worth ~0.01 top-1 in this model at most, and the text guess is no worse
+  than color in replay (better intrinsically, with more sensible partners: The One Ring
+  -> artifact deck, Twisted Landscape -> fetches/reanimator). Kept "text" as default.
+  Card-specific combos (Painter's Servant) still need raw data.
+  End-to-end on the user's first live cube draft (2026-12-12, 45 picks): ~2.4 unknown
+  cards per pack; top pick = user's pick 14/45 before live values, 18/45 after.
 - Budget points for the price overlay: floor(8 * log10(USD)), min 0 (user's formula; the
   min-0 clamp is ours, since cards under $1 would otherwise score negative).
 - Cards with no TCGplayer market price (it needs recent sales; Mox Emerald/Jet/Sapphire had

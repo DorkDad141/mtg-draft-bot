@@ -1,12 +1,15 @@
 """Check the live-stat card values (update_live_values.py) on cards the model does know.
 
 Hides random cards the model knows *and* that have live 17Lands stats, as if they were
-new, then replays held-out 17Lands drafts of the set and compares four versions of the
+new, then replays held-out 17Lands drafts of the set and compares versions of the
 mana-aware scorer:
-  full model     the real values (the ceiling)
-  ranked last    hidden cards get no value (what happens to new cards without this)
-  typical card   hidden cards valued as a typical card (median), colors' average synergy
-  live stats     hidden cards valued from live stats (fit on the other known cards only)
+  full model       the real values (the ceiling)
+  ranked last      hidden cards get no value (what happens to new cards without this)
+  typical card     hidden cards valued as a typical card (median), colors' average synergy
+  live+color syn   value from live stats, synergy = colors' average (the first version)
+  live+text syn    value from live stats, synergy guessed from rules text (current)
+and, to isolate the synergy guess, the hidden cards' true value with
+  true+no syn / true+color syn / true+text syn
 Reported: agreement with the human pick (top-1, and the human pick's percentile in the
 ranking), for strong drafters too, the association of following the scorer with match
 wins, and, for picks where the human took a hidden card, that card's percentile.
@@ -25,6 +28,9 @@ import json
 import sys
 import time
 from pathlib import Path
+
+import ctypes
+import os
 
 import numpy as np
 
@@ -47,7 +53,10 @@ def main() -> int:
     ap.add_argument("--hide", type=int, default=145, help="How many known cards to hide")
     ap.add_argument("--seeds", type=int, default=3, help="How many random hidden sets")
     ap.add_argument("--max-drafts", type=int, default=3000, help="Test drafts to replay (0 = all)")
+    ap.add_argument("--arms", default="all", help="'all', or 'value' (skip the true-value synergy arms)")
     args = ap.parse_args()
+    if os.name == "nt":                     # idle CPU priority: safe to run during a live draft
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x40)
     t0 = time.time()
 
     info = ArenaCardDB().by_name()
@@ -87,11 +96,13 @@ def main() -> int:
         top1, pct = pick_stats(scores, picks.pick)
         coef, se, _ = outcome_regression(picks.meta, top1)
         took_hidden = np.isin(picks.pick, hidden_idx)
+        late = took_hidden & (m["pack_number"] > 0).to_numpy()          # P2-P3: pools big enough for synergy
         rows.setdefault(label, []).append([top1.mean(), pct.mean(), top1[strong].mean(), coef, se,
-                                           pct[took_hidden].mean() if took_hidden.any() else np.nan])
-        print(f"    {label:<14} top1 {top1.mean():.3f}  pct {pct.mean():.3f}  strong top1 {top1[strong].mean():.3f}"
-              f"  wins/agree {coef:+.2f}±{se:.2f}  hidden-pick pct {rows[label][-1][-1]:.3f}"
-              f"  [{time.time() - t0:.0f}s]", flush=True)
+                                           pct[took_hidden].mean() if took_hidden.any() else np.nan,
+                                           pct[late].mean() if late.any() else np.nan])
+        print(f"    {label:<15} top1 {top1.mean():.3f}  pct {pct.mean():.3f}  strong top1 {top1[strong].mean():.3f}"
+              f"  wins/agree {coef:+.2f}±{se:.2f}  hidden-pick pct {rows[label][-1][5]:.3f}"
+              f" (P2-P3 {rows[label][-1][6]:.3f})  [{time.time() - t0:.0f}s]", flush=True)
 
     rows: dict = {}
     for seed in range(args.seeds):
@@ -100,7 +111,8 @@ def main() -> int:
         hidden_idx = np.array([base._idx[n] for n in hidden])
         rest = [n for n in eligible if n not in set(hidden)]
         print(f"\nseed {seed}: hidden e.g. {', '.join(hidden[:6])} ...")
-        values, diag = lv.impute(base.fm, names, info, feats, hidden, train=rest, scorer_kw=kw)
+        values, diag = lv.impute(base.fm, names, info, feats, hidden, train=rest, scorer_kw=kw, synergy="color_mean")
+        values_txt, _ = lv.impute(base.fm, names, info, feats, hidden, train=rest, scorer_kw=kw, synergy="text")
         print(f"    (fit on {diag['train_cards']} cards: CV rank corr {diag['cv_rank_corr']:.2f}; "
               f"hidden cards' estimate vs true value: rank corr "
               f"{_corr([values[n]['predicted_value'] for n in hidden], lv.effective_values(base)[hidden_idx]):.2f})")
@@ -112,16 +124,24 @@ def main() -> int:
             rows["full model"].append(rows["full model"][0])
         run("ranked last", scorer_with(None, hidden), hidden_idx, rows)
         run("typical card", scorer_with(typical), hidden_idx, rows)
-        run("live stats", scorer_with(values), hidden_idx, rows)
+        run("live+color syn", scorer_with(values), hidden_idx, rows)
+        run("live+text syn", scorer_with(values_txt), hidden_idx, rows)
+        if args.arms == "all":
+            true_eff = dict(zip(hidden, map(float, lv.effective_values(base)[hidden_idx])))
+            for syn in ("zero", "color_mean", "text"):
+                v, _ = lv.impute(base.fm, names, info, feats, hidden, train=rest, scorer_kw=kw,
+                                 synergy=syn, values_override=true_eff)
+                run({"zero": "true+no syn", "color_mean": "true+color syn", "text": "true+text syn"}[syn],
+                    scorer_with(v), hidden_idx, rows)
 
     print(f"\nMean over {args.seeds} seeds ({picks.n:,} picks each):")
-    print(f"  {'':<14} {'top1':>6} {'pct':>6} {'strong':>7} {'wins/agree':>11} {'hidden-pick pct':>16}")
+    print(f"  {'':<15} {'top1':>6} {'pct':>6} {'strong':>7} {'wins/agree':>11} {'hidden-pick pct':>16} {'(P2-P3)':>8}")
     for label, r in rows.items():
         a = np.nanmean(np.array(r), 0)
-        print(f"  {label:<14} {a[0]:6.3f} {a[1]:6.3f} {a[2]:7.3f} {a[3]:+8.2f}±{a[4]:.2f} {a[5]:16.3f}")
+        print(f"  {label:<15} {a[0]:6.3f} {a[1]:6.3f} {a[2]:7.3f} {a[3]:+8.2f}±{a[4]:.2f} {a[5]:16.3f} {a[6]:8.3f}")
     full = np.nanmean(np.array(rows["full model"]), 0)
     last = np.nanmean(np.array(rows["ranked last"]), 0)
-    live = np.nanmean(np.array(rows["live stats"]), 0)
+    live = np.nanmean(np.array(rows["live+text syn"]), 0)
     for i, name in ((0, "top-1 agreement"), (1, "pick percentile"), (5, "hidden-pick percentile")):
         gap = full[i] - last[i]
         if gap > 0:
