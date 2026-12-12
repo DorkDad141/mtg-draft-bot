@@ -242,7 +242,7 @@ class PriceAssistant:
                 cards = []
                 for g, n in counts.items():
                     c = self.db.get(g)
-                    p = self.images.get(g, self.db.name(g), c.set_code if c else None)
+                    p = self.images.get_nowait(g, self.db.name(g), c.set_code if c else None)
                     if p is not None:
                         cards.append((g, str(p), n))
                 found = self.locator.locate(self.grab(), cards)

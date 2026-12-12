@@ -30,6 +30,10 @@ class CardImageCache:
         self.min_interval = min_interval
         self._last = 0.0
         self._lock = threading.Lock()
+        self._queue: list = []                 # background downloads for get_nowait
+        self._queued: set = set()
+        self._qcond = threading.Condition()
+        self._worker = None
 
     def _get(self, url: str, binary: bool = False):
         with self._lock:
@@ -86,6 +90,38 @@ class CardImageCache:
         tmp.write_bytes(data)
         tmp.replace(p)
         return p
+
+    def get_nowait(self, grp_id: int, name: str, set_code: str | None, kind: str = "art_crop") -> Path | None:
+        """The cached image's path, or None right away after queueing a background download,
+        so a pack with new cards is never held up (the caller retries on its next pass)."""
+        p = self.path(grp_id, set_code, kind)
+        if p.exists():
+            return p
+        if p.with_suffix(".missing").exists():
+            return None
+        with self._qcond:
+            key = (grp_id, set_code, kind)
+            if key not in self._queued:
+                self._queued.add(key)
+                self._queue.append((grp_id, name, set_code, kind))
+                self._qcond.notify()
+            if self._worker is None:
+                self._worker = threading.Thread(target=self._download_loop, daemon=True)
+                self._worker.start()
+        return None
+
+    def _download_loop(self) -> None:
+        while True:
+            with self._qcond:
+                while not self._queue:
+                    self._qcond.wait()
+                g, name, s, kind = self._queue.pop(0)
+            try:
+                self.get(g, name, s, kind)
+            except Exception:              # noqa: BLE001 - never kill the worker
+                pass
+            with self._qcond:
+                self._queued.discard((g, s, kind))
 
     def prefetch(self, cards: list[tuple[int, str, str | None]], kind: str = "art_crop",
                  progress=None) -> int:

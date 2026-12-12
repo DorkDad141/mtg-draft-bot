@@ -328,6 +328,13 @@ class DraftAssistant:
             return
         self._prefetched.add(set_code)
         cards, seen = [], set()
+        cube_file = REPO_ROOT / "data" / "cubes" / "arena_powered_cube.txt"
+        if set_code.startswith("Cube") and cube_file.exists():
+            # Cube: every Arena printing of every card on the saved cube list.
+            self.db.grp_for_name("")                       # builds db._by_name_all
+            for n in cube_file.read_text(encoding="utf-8").splitlines():
+                for c in self.db._by_name_all.get(n.strip(), []):
+                    cards.append((c.grp_id, c.name, c.set_code))
         for c in self.db._cards.values():
             if c.set_code == set_code and c.rarity not in ("token",) and c.name not in seen:
                 seen.add(c.name)
@@ -378,7 +385,8 @@ class DraftAssistant:
                     counts[g] = counts.get(g, 0) + 1
                 cards = []
                 for g, n in counts.items():
-                    p = self.images.get(g, self.db.name(g), cur.set_code)
+                    c = self.db.get(g)                     # the printing's own set: shares art with the cube/price overlay
+                    p = self.images.get_nowait(g, self.db.name(g), c.set_code if c else cur.set_code)
                     if p is not None:
                         cards.append((g, str(p), n))
                 screen = self.grab()

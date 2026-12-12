@@ -104,6 +104,13 @@ Then price every card on the list:
 .venv\Scripts\python scripts/fetch_prices.py --cube-list
 ```
 
+and download every cube card's art, so badges appear instantly in both overlays
+(about 20 minutes the first time; the art stays in `data/card_images/` for good):
+
+```powershell
+.venv\Scripts\python scripts/prefetch_card_images.py --cube-list
+```
+
 Start Arena once before this after an Arena update, so its card database knows the new cards.
 
 ### Get prices (optional, makes the first packs instant)
@@ -162,6 +169,7 @@ Practice run, no Arena needed:
 | Value new cube cards (every few days) | `.venv\Scripts\python scripts/update_live_values.py` |
 | Get a new cube run's card list | `.venv\Scripts\python scripts/fetch_cube_list.py` |
 | Pre-fetch cube prices | `.venv\Scripts\python scripts/fetch_prices.py --cube-list` |
+| Pre-fetch cube card art (new cube list) | `.venv\Scripts\python scripts/prefetch_card_images.py --cube-list` |
 | Save my Arena logs now | `.venv\Scripts\python scripts/archive_logs.py` |
 
 Both apps save your Arena logs to `logs/archive/` when they start (Arena only keeps the last two sessions).
