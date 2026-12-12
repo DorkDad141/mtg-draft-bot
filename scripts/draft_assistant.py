@@ -128,6 +128,9 @@ def feed_sim(steps, ui, db, fake_screen: bool, stop: threading.Event):
 
 
 def main() -> int:
+    for s in (sys.stdout, sys.stderr):              # ≈ € etc. even when output is piped
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--top", type=int, default=3, help="How many cards to leave visible (default 3)")
     ap.add_argument("--log", type=Path, help="Arena Player.log to follow (default: Arena's own)")

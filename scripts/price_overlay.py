@@ -77,6 +77,9 @@ def sim_deck_steps(paths, draft_prefix) -> list:
 
 
 def main() -> int:
+    for s in (sys.stdout, sys.stderr):              # ≈ € etc. even when output is piped
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--log", type=Path, help="Arena Player.log to follow (default: Arena's own)")
     ap.add_argument("--no-overlay", action="store_true", help="Panel only, no price badges on the cards")

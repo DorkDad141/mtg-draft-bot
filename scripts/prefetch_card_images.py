@@ -40,6 +40,9 @@ def set_cards(db: ArenaCardDB, set_code: str) -> list[tuple[int, str, str | None
 
 
 def main() -> int:
+    for s in (sys.stdout, sys.stderr):              # ≈ € etc. even when output is piped
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cube-list", nargs="?", const=CUBE_FILE, type=Path, default=None,
                     help=f"Card list file (default {CUBE_FILE.relative_to(REPO_ROOT)})")

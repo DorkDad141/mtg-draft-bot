@@ -91,6 +91,9 @@ def log_cards(paths) -> list[int]:
 
 
 def main() -> int:
+    for s in (sys.stdout, sys.stderr):              # ≈ € etc. even when output is piped
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", nargs="+", default=[], help="Arena set code(s), e.g. TRK")
     ap.add_argument("--cube-list", nargs="?", type=Path, const=CUBE_FILE,

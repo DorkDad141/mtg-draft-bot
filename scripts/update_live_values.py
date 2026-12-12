@@ -33,6 +33,9 @@ SCORER_FIELDS = ("temperature", "replacement_quantile", "lane_beta", "slack", "s
 
 
 def main() -> int:
+    for s in (sys.stdout, sys.stderr):              # ≈ € etc. even when output is piped
+        if hasattr(s, "reconfigure"):
+            s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", default="Cube_-_Powered", help="Model set code (default: the Arena Powered Cube)")
     ap.add_argument("--event", default="PremierDraft")
